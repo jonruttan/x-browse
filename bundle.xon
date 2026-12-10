@@ -10,7 +10,7 @@
 
 ; v0.67.0 is the floor: x/tui/screen marks its closures for a compiled
 ; image, and they compile at their first call after a load, not at boot.
-(requires-release "v0.68.0")
+(requires-release "v0.69.0")
 
 ; The state image carries the compiled closures of this bundle and of
 ; x/tui/screen.
