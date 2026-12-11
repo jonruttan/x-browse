@@ -57,7 +57,12 @@
 (import x/tui/tabs)
 (import x/tui/picture)
 (import x/type/path)
+(import x/sys/file)
+(import x/tui/panes)
+(import tui/tile Tile)
+(import tui/bar Bar)
 (import browse/doc doc-resolve doc-fragment doc-slug doc-load doc-at doc-blocks doc-title doc-query doc-multipart)
+(import browse/side side-left side-right side-backlinks side-linking)
 
 ; A browser is a vector: 0 the tabs, 1 each tab's state in the tabs'
 ; order, 2 rows, 3 columns, 4 the message shown, 5 the question being
@@ -66,7 +71,13 @@
 ; on, or nil, 11 the pictures drawn so far, ((COLS COLOURS) . ((DOC
 ; ROWS LINES) ...)), 12 whether images are inline, 13 the images loaded
 ; for pages, ((LOCATION . DOCUMENT) ...), the document nil for one that
-; did not load or is not an image.  A tab's state is a vector: 0 the location, 1 the
+; did not load or is not an image, 14 the panes (x/tui/panes), 15 and
+; 16 the left and right sides' windows, 17 the bookmarks, ((LOCATION .
+; TITLE) ...), 18 the locations opened, newest first, 19 the links of the
+; pages under the root as (side-backlinks) answers them, or #f before
+; they are looked for, 20 the root, the directory the files are under,
+; 21 its directories shown open, 22 the file the bookmarks are kept in,
+; or nil, 23 and 24 what the left and right sides were made from.  A tab's state is a vector: 0 the location, 1 the
 ; document, 2 the history, newest first, each (LOCATION DOCUMENT TOP
 ; SELECTED).  A question is (WHAT . TEXT): WHAT here or tab for a
 ; location to open there, search, or field for the selected field's text.
@@ -84,6 +95,13 @@
 (def %index (fn (_ b) (Tabs index (%tabs b))))
 (def %window (fn (_ b) (Tabs current (%tabs b))))
 (def %state (fn (_ b) (if (< (%index b) 0) () (List ref (%index b) (%get b 1)))))
+(def %panes (fn (_ b) (%get b 14)))
+; The main pane's first column and its width, as the panes divide the
+; columns: what a page is laid out at.
+(def %main-of
+  (fn (_ b) (rest (List find (fn (_ c) (eq? (first c) (lit main))) (Panes columns (%panes b) (%cols b))))))
+(def %main-col (fn (_ b) (first (%main-of b))))
+(def %main-cols (fn (_ b) (List ref 1 (%main-of b))))
 
 ; --- pictures ----------------------------------------------------------------
 
@@ -106,20 +124,20 @@
 ; COLOURS: its lines, made once a size.
 (def %picture
   (fn (_ b doc rows colours)
-    (def key (list (%cols b) colours))
+    (def key (list (%main-cols b) colours))
     (unless (if (null? (%get b 11)) #f (equal? (first (%get b 11)) key)) (%put! b 11 (pair key ())))
     (def made (List find (fn (_ e) (if (same? (first e) doc) (= (List ref 1 e) rows) #f)) (rest (%get b 11))))
     (if (not (null? made)) (List ref 2 made)
       ((fn (_ lines)
          (%put! b 11 (pair key (pair (list doc rows lines) (rest (%get b 11)))))
          lines)
-       (Picture lines (rest doc) (%cols b) rows colours)))))
+       (Picture lines (rest doc) (%main-cols b) rows colours)))))
 
 ; The rows image document DOC takes inline.
 (def %picture-height
   (fn (_ b doc)
     ((fn (_ size) (int/ (+ (List ref 1 size) 1) 2))
-     (Picture fit (List ref 1 doc) (List ref 2 doc) (%cols b) (%inline-rows b)))))
+     (Picture fit (List ref 1 doc) (List ref 2 doc) (%main-cols b) (%inline-rows b)))))
 
 ; BLOCKS with each image, of LOC's page, that loads followed by empty
 ; lines for its picture, its title the mark that files it as a picture.
@@ -160,10 +178,10 @@
 ; inline when they are on.
 (def %page
   (fn (_ b loc doc)
-    (match ((eq? (first doc) (lit text)) (Page text (rest doc) (%cols b)))
-           ((eq? (first doc) (lit image)) (Page text "" (%cols b)))
-           ((%get b 12) (Page markdown (%with-pictures b loc (doc-blocks doc)) (%cols b)))
-           (#t (Page markdown (doc-blocks doc) (%cols b))))))
+    (match ((eq? (first doc) (lit text)) (Page text (rest doc) (%main-cols b)))
+           ((eq? (first doc) (lit image)) (Page text "" (%main-cols b)))
+           ((%get b 12) (Page markdown (%with-pictures b loc (doc-blocks doc)) (%main-cols b)))
+           (#t (Page markdown (doc-blocks doc) (%main-cols b))))))
 
 (def %err-text
   (fn (_ e)
@@ -215,6 +233,7 @@
       (do
         (def loc (first got))
         (def doc (rest got))
+        (%put! b 18 (pair loc (List filter (fn (_ l) (not (str=? l loc))) (%get b 18))))
         (if (if (eq? where (lit tab)) #t (< (%index b) 0))
           (do (def w (Window make (doc-title loc doc) (%page b loc doc)))
               (Tabs add (%tabs b) w)
@@ -514,7 +533,7 @@
 
 (def browse-make
   (fn (_ rows cols . loader)
-    (def b (Vector make 14 ()))
+    (def b (Vector make 25 ()))
     (%put! b 0 (Tabs make))
     (%put! b 2 rows)
     (%put! b 3 cols)
@@ -522,7 +541,182 @@
     (%put! b 12 #f)
     (%put! b 7 (if (null? loader) doc-load (first loader)))
     (%put! b 8 #t)
+    (%put! b 14 (Panes make))
+    (%put! b 15 (Window make "" (Page text "" 1)))
+    (%put! b 16 (Window make "" (Page text "" 1)))
+    (%put! b 19 #f)
+    (%put! b 20 ".")
     b))
+
+; --- the sides ---------------------------------------------------------------
+;
+; The left side organises and the right is about the page shown (see
+; browse/side).  [ shows or hides the left and ] the right; a side shown
+; takes the focus, and w moves it to the next pane shown.  With a side's
+; focus its keys move in it and Enter follows its link; any other key is
+; the page's.  A side is made again when what it shows has changed, its
+; place in it kept.  The backlinks are looked for the first time the
+; right side is drawn, and again on r.
+;
+; A side's first row is its title bar (tui/bar), reversed, and bold while
+; the side has the focus.  The rest of its rows show its page.
+
+(def %side-window (fn (_ b pane) (%get b (if (eq? pane (lit left)) 15 16))))
+(def %side-rows (fn (_ b) (if (< (%body-rows b) 2) 1 (- (%body-rows b) 1))))
+(def %side-title (fn (_ pane) (if (eq? pane (lit left)) "Index" "This page")))
+(def %focused-title (Style make (lit (bold reverse)) () ()))
+(def %title (Style make (lit (reverse)) () ()))
+(def %draw-side!
+  (fn (_ b pane sub)
+    (Tile draw (Bar line (Screen cols sub) (%side-title pane) () ()
+                 (if (eq? (Panes focus (%panes b)) pane) %focused-title %title))
+      sub 0 0)
+    (Window draw (%side-window b pane) sub 1 (%side-rows b))))
+(def %tab-list
+  (fn (_ b)
+    (List map (fn (_ k) (pair (Window title (Tabs window (%tabs b) k)) (= k (%index b))))
+      (List range 0 (Tabs count (%tabs b))))))
+; What the side PANE, COLS wide, is made from: when it is the same as
+; last time the side is not made again.  The right side's page is
+; compared by being the same object.
+(def %side-key
+  (fn (_ b pane cols)
+    (if (eq? pane (lit left))
+      (list cols (%tab-list b) (%get b 17) (%get b 18) (%get b 20) (%get b 21))
+      (list cols (browse-location b) (if (null? (%state b)) () (Vector ref 1 (%state b))) (%get b 19)))))
+(def %same-key?
+  (fn (_ pane a b)
+    (match ((null? a) #f)
+           ((eq? pane (lit left)) (equal? a b))
+           (#t (if (= (first a) (first b))
+                 (if (equal? (List ref 1 a) (List ref 1 b))
+                   (if (same? (List ref 2 a) (List ref 2 b)) (same? (List ref 3 a) (List ref 3 b)) #f) #f) #f)))))
+(def %side-blocks
+  (fn (_ b pane)
+    (if (eq? pane (lit left))
+      (side-left (%tab-list b) (%get b 17) (%get b 18) (%get b 20) (%get b 21))
+      (if (null? (%state b)) ()
+        (do (when (not (%get b 19)) (%put! b 19 (side-backlinks (%get b 20) (%get b 7))))
+            (side-right (browse-location b) (Vector ref 1 (%state b)) (side-linking (%get b 19) (browse-location b))))))))
+(def %sync-side!
+  (fn (_ b pane cols)
+    (def k (%side-key b pane cols))
+    (def slot (if (eq? pane (lit left)) 23 24))
+    (unless (%same-key? pane (%get b slot) k)
+      (do (Window show (%side-window b pane) (Page markdown (%side-blocks b pane) cols) (%side-rows b))
+          (%put! b slot (%side-key b pane cols))))))
+
+; The side PANE shown or hidden: shown it takes the focus.  The pages are
+; laid out again at the main pane's new width.
+(def %toggle-side!
+  (fn (_ b pane)
+    (when (Panes toggle! (%panes b) pane) (Panes focus! (%panes b) pane))
+    (%lay-out! b)))
+
+(def %to-int (fn (_ s) (guard (e ()) ((prim-ref (lit convert) (lit to)) s (Type named INTEGER) 10))))
+
+; The directory PATH of the files shown open, or shut.
+(def %toggle-dir!
+  (fn (_ b path)
+    (%put! b 21 (if (List includes? path (%get b 21))
+                  (List filter (fn (_ d) (not (str=? d path))) (%get b 21))
+                  (pair path (%get b 21))))))
+
+; The link selected in side window W followed: a tab shown, a directory
+; opened or shut, a heading of the page gone to, or a location opened
+; WHERE, here or in a new tab.
+(def %side-follow!
+  (fn (_ b w where)
+    (def l (Window link w))
+    (match
+      ((null? l) (%say! b "no link selected"))
+      ((not (str? (first l))) ())
+      (#t ((fn (_ dest)
+             (match
+               ((Str8 starts? "x-browse:tab/" dest)
+                 ((fn (_ k) (unless (null? k) (Tabs select (%tabs b) (- k 1))))
+                  (%to-int (Str8 sub 13 (- (Str8 length dest) 13) dest))))
+               ((Str8 starts? "x-browse:dir/" dest) (%toggle-dir! b (Str8 sub 13 (- (Str8 length dest) 13) dest)))
+               ((Str8 starts? "#" dest) (unless (null? (%window b)) (%go-fragment! b (%window b) dest)))
+               (#t (browse-open! b dest where))))
+           (first l))))))
+
+; KEY in the side PANE: whether it was a side's key.
+(def %side-key!
+  (fn (_ b pane key)
+    (def w (%side-window b pane))
+    (def n (%side-rows b))
+    (match
+      ((%key? key (list "j" (lit down))) (do (Window scroll w 1 n) #t))
+      ((%key? key (list "k" (lit up))) (do (Window scroll w -1 n) #t))
+      ((%key? key (list " " "f" (lit page-down))) (do (Window scroll w n n) #t))
+      ((%key? key (list "b" (lit page-up))) (do (Window scroll w (- 0 n) n) #t))
+      ((%key? key (list "g" (lit home))) (do (Window go w 0 n) #t))
+      ((%key? key (list "G" (lit end))) (do (Window go w (Page count (Window page w)) n) #t))
+      ((%key? key (list (lit complete))) (do (when (null? (Window next-link w n)) (%say! b "no more links")) #t))
+      ((%key? key (list "p")) (do (when (null? (Window prev-link w n)) (%say! b "no more links")) #t))
+      ((%key? key (list "l" (lit enter) (lit right))) (do (%side-follow! b w (lit here)) #t))
+      ((%key? key (list "t")) (do (%side-follow! b w (lit tab)) #t))
+      ((%key? key (list (lit escape))) (do (Panes focus! (%panes b) (lit main)) #t))
+      (#t #f))))
+
+; --- bookmarks ---------------------------------------------------------------
+;
+; Kept in a file when the browser is given one (browse-bookmarks!), a
+; line a bookmark, its location, a tab, and its title; else for this
+; session only.  m keeps the page shown, and m on a page kept lets it go.
+
+(def %tab-char "\t")
+(def %read-marks
+  (fn (_ path)
+    (List filter (fn (_ m) (not (null? m)))
+      (List map
+        (fn (_ line)
+          ((fn (_ at) (if (null? at) () (pair (Str8 sub 0 at line) (Str8 sub (+ at 1) (- (Str8 length line) (+ at 1)) line))))
+           (Str8 index-of %tab-char line)))
+        (guard (e ()) (File read-lines path))))))
+
+; The directory DIR made, and each above it that is missing.
+(def %make-dirs!
+  (fn (self dir)
+    (unless (eq? (File type dir) (lit dir))
+      (do (self (Path dirname dir))
+          (File mkdir dir)))))
+
+(def %save-marks!
+  (fn (_ b)
+    (unless (null? (%get b 22))
+      (guard (e (%say! b (Str8 append "bookmarks not saved: " (%err-text e))))
+        (do (%make-dirs! (Path dirname (%get b 22)))
+            (File write-all (%get b 22)
+              (Str8 join "" (List map (fn (_ m) (Str8 append (first m) %tab-char (rest m) "\n")) (%get b 17)))))))))
+
+; The directory DIR the files are under and the backlinks are looked for
+; in, "." unless given.
+(def browse-root!
+  (fn (_ b dir)
+    (%put! b 20 dir)
+    (%put! b 21 ())
+    (%put! b 19 #f)))
+
+; The bookmarks kept in the file PATH, read and kept there from now on.
+(def browse-bookmarks!
+  (fn (_ b path)
+    (%put! b 22 path)
+    (%put! b 17 (%read-marks path))))
+
+(def %mark!
+  (fn (_ b)
+    (def loc (browse-location b))
+    (match
+      ((null? loc) (%say! b "no page to keep"))
+      ((not (null? (Assoc find loc (%get b 17))))
+        (do (%put! b 17 (List filter (fn (_ m) (not (str=? (first m) loc))) (%get b 17)))
+            (%save-marks! b)
+            (%say! b (Str8 append "bookmark let go: " loc))))
+      (#t (do (%put! b 17 (List append (%get b 17) (list (pair loc (Window title (%window b))))))
+              (%save-marks! b)
+              (%say! b (Str8 append "bookmarked: " loc)))))))
 
 ; --- keys --------------------------------------------------------------------
 
@@ -601,6 +795,8 @@
     (if (null? (%get b 5))
       (do
         (def n (%body-rows b))
+        (def focus (Panes focus (%panes b)))
+        (unless (if (eq? focus (lit main)) #f (%side-key! b focus key))
         (match
           ((%key? key (list "q" (lit interrupt))) (%put! b 6 #t))
           ((%key? key (list "j" (lit down))) (%scroll! b 1))
@@ -623,16 +819,20 @@
           ((%key? key (list "h" (lit left) (lit backspace))) (%back! b))
           ((%key? key (list "o")) (%put! b 5 (pair (lit here) "")))
           ((%key? key (list "O")) (%put! b 5 (pair (lit tab) "")))
-          ((%key? key (list "r")) (%reload! b))
+          ((%key? key (list "r")) (do (%put! b 19 #f) (%reload! b)))
           ((%key? key (list "i")) (%inline! b))
-          ((%key? key (list "]" ">")) (Tabs next (%tabs b)))
-          ((%key? key (list "[" "<")) (Tabs prev (%tabs b)))
+          ((%key? key (list ">")) (Tabs next (%tabs b)))
+          ((%key? key (list "<")) (Tabs prev (%tabs b)))
+          ((%key? key (list "[")) (%toggle-side! b (lit left)))
+          ((%key? key (list "]")) (%toggle-side! b (lit right)))
+          ((%key? key (list "w")) (Panes focus-next! (%panes b)))
+          ((%key? key (list "m")) (%mark! b))
           ((%key? key (list "1" "2" "3" "4" "5" "6" "7" "8" "9"))
             (Tabs select (%tabs b) (- (Char ->int (Str8 ref 0 key)) 49)))
           ((%key? key (list "x")) (%close! b))
           ((%key? key (list "?" (lit f1))) (browse-open! b "about:help" (lit tab)))
           ((%key? key (list (lit clear))) (%put! b 8 #t))
-          (#t ())))
+          (#t ()))))
       (%ask-key! b key))
     b))
 
@@ -716,9 +916,19 @@
 
 (def browse-draw!
   (fn (_ b screen)
-    (Tabs draw (%tabs b) screen 0 (- (%rows b) 1))
+    (Tabs draw-bar (%tabs b) screen 0)
+    (Panes draw (%panes b) screen 1 (%body-rows b)
+      (fn (_ pane sub)
+        (match ((not (eq? pane (lit main)))
+                 (do (%sync-side! b pane (Screen cols sub))
+                     (%draw-side! b pane sub)))
+               ((null? (%window b)) (Screen clear sub))
+               (#t (Window draw (%window b) sub 0 (%body-rows b))))))
     (%draw-status! b screen)
     screen))
+
+; The column the main pane starts at: where a picture's lines are put.
+(def browse-picture-column (fn (_ b) (%main-col b)))
 
 ; The pictures in the current tab's window, in COLOURS (rgb or indexed,
 ; as Picture lines takes them): ((ROW . TEXT) ...), each line of text and
@@ -751,4 +961,4 @@
             (Page links (Window page w)))))))
 
 (provide browse/browser browse-make browse-open! browse-refresh! browse-key! browse-resize! browse-draw! browse-quit?
-  browse-repaint? browse-tabs browse-location browse-message browse-pictures)
+  browse-repaint? browse-tabs browse-location browse-message browse-pictures browse-picture-column browse-bookmarks! browse-root!)

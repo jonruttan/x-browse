@@ -41,12 +41,12 @@ time: the tab bar, the window, and the status line.
 
 ## tabs
 
-### t opens a link in a new tab; ] and [ move between them; x closes one
+### t opens a link in a new tab; > and < move between them; x closes one
 
 ```browse
 (def b (spec-browse 6 30 spec-pages "home.md" (list 'complete "t")))
 (def at (fn (_) (list (List ref 0 (spec-screen b 6 30)) (browse-location b))))
-(write (list (at) (do (browse-key! b "[") (at)) (do (browse-key! b "]") (at))
+(write (list (at) (do (browse-key! b "<") (at)) (do (browse-key! b ">") (at))
              (do (browse-key! b "x") (at)) (do (browse-key! b "x") (browse-message b))))
 ```
 ---
@@ -246,3 +246,55 @@ time: the tab bar, the window, and the status line.
 ```
 ---
     ((" 1 -         2 One" "b" "c" "-                  2-3/4") (" 1 -         2 One" "b" "c" "-                  2-3/7") (" 1 -         2 One" "One" "" "one.md             1-2/3"))
+
+## sides
+
+### [ shows the left side and gives it the keys: the tabs, the pages opened, the files; Enter opens a directory below it and a file in the page; Esc gives the keys back
+
+```browse
+(Heap collect)
+(def b (browse-make 14 80))
+(browse-root! b "tests/fixtures")
+(browse-open! b "tests/fixtures/index.md" 'tab)
+(browse-key! b "[")
+(def shown (spec-screen b 14 80))
+(List for-each (fn (_ k) (browse-key! b k)) (list 'complete 'complete 'complete 'complete 'complete 'complete 'complete 'complete 'complete 'enter))
+(def opened (spec-screen b 14 80))
+(List for-each (fn (_ k) (browse-key! b k)) (list 'complete 'enter))
+(def followed (spec-screen b 14 80))
+(browse-key! b 'escape)
+(browse-key! b "[")
+(write (list shown opened followed (browse-location b) (spec-screen b 14 80)))
+```
+---
+    ((" 1 Fixtures" "Index              │Fixtures" "Tabs               │" "                   │A page and the same page." "• 1 Fixtures       │" "                   │• Italic and bold" "Bookmarks          │• Back home" "                   │" "m keeps the page   │" "shown              │" "                   │" "History            │" "                   │" "tests/fixtures/index.md                                                    1-6/6") (" 1 Fixtures" "Index              │Fixtures" "  dex.md           │" "                   │A page and the same page." "Files              │" "                   │• Italic and bold" "• dot.gif          │• Back home" "• dot.png          │" "• hello.pdf        │" "• index.md         │" "• notes.txt        │" "• page.html        │" "• sub/             │" "tests/fixtures/index.md                                                    1-6/6") (" 1 A page" "Index              │A page" "• tests/fixtures/in│" "  dex.md           │Up to the index." "                   │" "Files              │Second part" "                   │" "• dot.gif          │The end." "• dot.png          │" "• hello.pdf        │" "• index.md         │" "• notes.txt        │" "• page.html        │" "tests/fixtures/sub/page.md                                                 1-7/7") "tests/fixtures/sub/page.md" (" 1 A page" "A page" "" "Up to the index." "" "Second part" "" "The end." "" "" "" "" "" "tests/fixtures/sub/page.md                                                 1-7/7"))
+
+### ] shows the right side: the page's outline, its links, the pages under the root that link to it, its title; Enter on a heading goes to it
+
+```browse
+(Heap collect)
+(def b (browse-make 12 80))
+(browse-root! b "tests/fixtures")
+(browse-open! b "tests/fixtures/sub/page.md" 'tab)
+(browse-key! b "]")
+(def shown (spec-screen b 12 80))
+(browse-resize! b 6 80)
+(List for-each (fn (_ k) (browse-key! b k)) (list 'complete 'complete 'enter))
+(write (list shown (spec-screen b 6 80)))
+```
+---
+    ((" 1 A page" "A page                                                      │This page" "                                                            │Outline" "Up to the index.                                            │" "                                                            │• A page" "Second part                                                 │  ◦ Second part" "                                                            │" "The end.                                                    │Links" "                                                            │" "                                                            │• index" "                                                            │" "tests/fixtures/sub/page.md                                                 1-7/7") (" 1 A page" "                                                            │This page" "Second part                                                 │" "                                                            │• A page" "The end.                                                    │  ◦ Second part" "tests/fixtures/sub/page.md                                                 4-7/7"))
+
+### m keeps the page as a bookmark, shown on the left; w moves the keys between the panes; a side with no room is not drawn
+
+```browse
+(Heap collect)
+(def b (spec-browse 10 80 spec-pages "home.md" (list "m" "[" "w" "w")))
+(def marked (spec-screen b 10 80))
+(browse-key! b "m")
+(def let-go (List ref 9 (spec-screen b 10 80)))
+(def narrow (spec-browse 6 30 spec-pages "home.md" (list "[")))
+(write (list marked let-go (spec-screen narrow 6 30)))
+```
+---
+    ((" 1 Home" "Index              │Home" "Tabs               │" "                   │See one and two." "• 1 Home           │" "                   │line" "Bookmarks          │" "                   │line" "• Home             │" "home.md                                                                   1-8/11") "bookmark let go: home.md                                                  1-8/11" (" 1 Home" "Home" "" "See one and two." "" "home.md                 1-4/11"))
