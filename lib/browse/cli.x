@@ -37,7 +37,7 @@
 (import x/codec/bytes)
 (import browse/doc doc-load doc-piped)
 (import browse/browser browse-make browse-open! browse-refresh! browse-key! browse-resize! browse-draw! browse-quit?
-  browse-repaint? browse-tabs browse-message browse-pictures)
+  browse-repaint? browse-tabs browse-message browse-pictures browse-picture-column browse-bookmarks!)
 (import browse/dump browse-dump browse-html browse-write)
 
 (def browse-version "0.1.0")
@@ -181,6 +181,17 @@
 
 (def %esc (fn (_ text) (Str8 append "\x1b" text)))
 
+; The file the bookmarks are kept in: x-browse/bookmarks under
+; $XDG_DATA_HOME, else under ~/.local/share, as the XDG Base Directory
+; Specification places a program's data; nil with neither set.
+(def %env (fn (_ name) ((fn (_ v) (if (if (str? v) (not (str=? v "")) #f) v ())) (guard (e ()) (Sys getenv name)))))
+(def %bookmarks-file
+  (fn (_)
+    ((fn (_ data) (if (null? data) () (Str8 append data "/x-browse/bookmarks")))
+     (if (null? (%env "XDG_DATA_HOME"))
+       ((fn (_ home) (if (null? home) () (Str8 append home "/.local/share"))) (%env "HOME"))
+       (%env "XDG_DATA_HOME")))))
+
 ; The colours the terminal shows: rgb when COLORTERM says 24-bit.
 (def %colours
   (fn (_)
@@ -202,7 +213,7 @@
     (unless (null? rows)
       (Term emit 1
         (Str8 join ""
-          (List map (fn (_ r) (Str8 append (%esc "[") (%number->str (+ (first r) 1)) ";1H" (rest r))) rows))))))
+          (List map (fn (_ r) (Str8 append (%esc "[") (%number->str (+ (first r) 1)) ";" (%number->str (+ (browse-picture-column b) 1)) "H" (rest r))) rows))))))
 
 ; The next key, the screen kept the terminal's size while it waits, and
 ; standard input read as it comes when IN is reading it.  A key waiting
@@ -272,6 +283,7 @@
           (def size (Term window 0))
           (unless (null? in) (%input-read! in))
           (def b (if (null? in) (browse-make (rest size) (first size)) (browse-make (rest size) (first size) (%loader in))))
+          (unless (null? (%bookmarks-file)) (browse-bookmarks! b (%bookmarks-file)))
           (List for-each (fn (_ loc) (browse-open! b loc (lit tab))) locs)
           (if (= (Tabs count (browse-tabs b)) 0)
             (do (%say 2 (Str8 append "x-browse: " (browse-message b) "\n")) 1)

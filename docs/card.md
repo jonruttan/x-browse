@@ -66,7 +66,10 @@ printf 'plain *text*' | x -l browse -- -d - -> plain *text*
 | `o` `O`                | open a location; in a new tab                    |
 | `r`                    | load the document again                          |
 | `/` Ctrl-S, `n` `N`    | search for text; the next match, the previous    |
-| `]` `>`, `[` `<`       | the next tab; the previous                       |
+| `>`, `<`               | the next tab; the previous                       |
+| `[`, `]`               | the left side, the right: shown or hidden        |
+| `w`, Esc               | the next pane; back to the page                  |
+| `m`                    | bookmark the page, or let its bookmark go        |
 | `1` to `9`, `x`        | that tab; close this tab                         |
 | `i`                    | a page's images inline, or as links again        |
 | `?`                    | the keys, in a new tab                           |

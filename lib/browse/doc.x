@@ -364,7 +364,7 @@
         params))))
 
 ; The plain text of INLINES.
-(def %inline-text
+(def doc-inline-text
   (fn (self inlines)
     (Str8 join ""
       (List map
@@ -401,6 +401,6 @@
            ((fn (_ q) (if (str=? q "") p q))
             (List last (Str8 split "/" (if (Str8 ends? "/" p) (Str8 sub 0 (- (Str8 length p) 1) p) p)))))
          (first (doc-fragment loc))))
-      (#t (%inline-text (List ref 2 h))))))
+      (#t (doc-inline-text (List ref 2 h))))))
 
-(provide browse/doc doc-scheme? doc-web? doc-fragment doc-resolve doc-slug doc-load doc-piped doc-at doc-blocks doc-title doc-query doc-multipart)
+(provide browse/doc doc-scheme? doc-web? doc-fragment doc-resolve doc-slug doc-load doc-piped doc-at doc-blocks doc-title doc-inline-text doc-query doc-multipart)

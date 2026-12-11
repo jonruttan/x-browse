@@ -52,8 +52,12 @@ headings and paragraphs, read from where the file places its glyphs.
     / Ctrl-S        search for text        n              the next match
                                            N              the previous match
 
-    ] >             the next tab           [ <            the previous tab
+    >               the next tab           <              the previous tab
     1-9             that tab               x              close this tab
+
+    [               the left side          ]              the right side
+    w               the next pane          Esc            back to the page
+    m               bookmark the page, or let its bookmark go
 
     ?               the keys, in a new tab
     Ctrl-L          draw the screen again
@@ -62,6 +66,29 @@ headings and paragraphs, read from where the file places its glyphs.
 The bar at the top lists the tabs, the current one bold.  The bottom
 line shows where the selected link goes, or with none selected where the
 document is, and on the right the lines shown and how many there are.
+
+## Sides
+
+`[` shows or hides a side pane on the left, `]` one on the right.  A
+side's first row is its title, Index on the left and This page on the
+right, bold while the side has the keys.  A side shown takes the keys,
+and `w` moves them to the next pane shown, `Esc` back to the page.  In a side the moving keys move, Tab selects its
+links, and Enter follows one.  The left side lists the open tabs, the
+bookmarks, the pages opened this session, newest first, and the files
+under the directory the browser started in, a name with a leading dot
+left out; Enter on a directory shows its entries below it, or hides
+them.  The right side is about the page shown: its headings, a heading's
+deeper ones below it, Enter going to one; its links; its backlinks, the
+Markdown and HTML pages under the starting directory that link to it,
+looked for the first time the side is shown and again on `r`; and its
+title, location and kind.  A side takes up to a quarter of the width,
+28 columns at most, and is not drawn on a terminal too narrow to give it
+8.
+
+`m` keeps the page shown as a bookmark, and on a page kept lets it go.
+Bookmarks are kept in `x-browse/bookmarks` under `$XDG_DATA_HOME`, or
+`~/.local/share` when that is not set, a line each: the location, a
+tab, the title.
 
 A link is resolved against the document it is in, as a browser
 resolves a relative url.  A link's `#fragment` goes to the heading whose
