@@ -6,12 +6,13 @@ A terminal browser written in
 [x-lang](https://github.com/jonruttan/x-lang), in the vein of lynx, links
 and w3m, loaded as a lang.  It browses Markdown and HTML: headings, bold,
 italic, code, quotes, lists, links and forms drawn with the terminal's
-attributes, in tabs, and PNG and GIF images in half-block characters.  It runs no
-scripts, applies no stylesheets and keeps no cookies.
+attributes and the page's own styles, in tabs, and PNG and GIF images in half-block characters.  It runs no
+scripts and keeps no cookies.
 
     x -l browse -- [LOCATION ...]
     x -l browse -- -d [-w N] LOCATION
     x -l browse -- -t FORMAT LOCATION
+    x -l browse -- -T LOCATION
     x -l browse -- -V | -h
 
 A location is a path, a `file://`, `http://` or `https://` url, a `data:`
@@ -133,6 +134,45 @@ a text file is one code block, and an image is no document to write.
     x -l browse -- -t html notes.md > notes.html
     x -l browse -- -t markdown paper.pdf > paper.md
     x -l browse -- -t pdf https://example.com/ > page.pdf
+
+## --tree
+
+`-T`, `--tree`, writes an HTML page on standard output as its elements, a
+line each, indented two spaces a level: an element's name, its
+attributes, and in braces the computed properties it has that are not
+their initial values.  A run of text is a line of its own, written as a
+string.
+
+    x -l browse -- -T tests/fixtures/web/styled.html
+
+      body {display: block}
+        h1 {display: block; color: rgb(204 0 0); font-weight: 700}
+          "Styled Page"
+        p class="note" {display: block; font-style: italic; text-decoration-line: underline}
+          "A note, "
+          span style="font-weight: bold" {font-weight: 700; font-style: italic}
+            "loud"
+          " and plain."
+        p class="gone" {display: none}
+          "Not shown."
+
+Any other document has no tree.
+
+## Styles
+
+An HTML page is shown in its styles: its `<style>` elements, the sheets
+it links with `<link rel=stylesheet>`, fetched from the web or read from
+a file, and its `style` attributes, cascaded as CSS cascades them over a
+browser's own sheet.  An element whose `display` is `none` or that is
+not visible is left out.  Text whose colour, background, weight, slant
+or decoration differs from the page's own is drawn that way, a colour as
+the nearest of the terminal's 256.  The page's own text colour and
+background are the terminal's.  Nothing else of CSS is drawn: no
+margins, widths or floats, and a media query that asks for a size does
+not hold.  A sheet that does not load is left out.
+
+`s` shows every page without its styles, in the terminal's own colours
+and weight, and with them again.  What the styles hide stays hidden.
 
 ## Images
 

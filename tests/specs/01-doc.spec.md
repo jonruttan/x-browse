@@ -171,7 +171,7 @@ heading's fragment names, and what loading a location answers.
              (doc-title "tests/fixtures/sub/page.md" (doc-load "tests/fixtures/sub/page.md"))))
 ```
 ---
-    ('html "A Page & its title" (('heading 1 ("Fixture Page")) ('paragraph ("A " ('link "sub/page.md" () ("page")) " and " ('link "index.md" "home" ("home")) ", with " ('strong ("bold")) ", " ('emph ("italic")) " and " ('code "code") ".")) ('list #f () #t ((('paragraph ("one"))) (('paragraph ("two " ('image "x.png" () ("an image"))))))) ('table #t (() ()) ((("Name") ("Value")) (("a") ("1")))) ('code-block "" "kept   as\n  written\n")) "A page")
+    ('html "A Page & its title" (('heading 1 (('styled 1 ("Fixture Page")))) ('paragraph ("A " ('link "sub/page.md" () ("page")) " and " ('link "index.md" "home" ("home")) ", with " ('strong ("bold")) ", " ('emph ("italic")) " and " ('code "code") ".")) ('list #f () #t ((('paragraph ("one"))) (('paragraph ("two " ('image "x.png" () ("an image"))))))) ('table #t (() ()) ((("Name") ("Value")) (("a") ("1")))) ('code-block "" "kept   as\n  written\n")) "A page")
 
 ### -dump of an HTML page: the links numbered and resolved against it
 
@@ -180,6 +180,41 @@ heading's fragment names, and what loading a location answers.
 ```
 ---
     "Fixture Page\n\nA [1]page and [2]home, with bold, italic\nand code.\n\n• one\n• two [3][an image]\n\nName │ Value\n─────┼──────\na    │ 1\n\nkept   as\n  written\n\nReferences\n\n   1. tests/fixtures/sub/page.md\n   2. tests/fixtures/index.md\n   3. tests/fixtures/x.png\n"
+
+## styles
+
+### a page is read in its styles: a style element's, a linked sheet's beside the page, an attribute's; a sheet not there is left out; what they hide is not in the blocks
+
+```browse
+(def d (doc-load "tests/fixtures/web/styled.html"))
+(write (list (doc-title "tests/fixtures/web/styled.html" d) (doc-blocks d)))
+```
+---
+    ("Styled" (('heading 1 (('styled 41217 ("Styled Page")))) ('paragraph (('styled 12 ("A note, " ('styled 13 ("loud")) " and plain."))))))
+
+### the blocks without their styles: each styled run is its inlines
+
+```browse
+(write (doc-unstyled (doc-blocks (doc-load "tests/fixtures/web/styled.html"))))
+```
+---
+    (('heading 1 ("Styled Page")) ('paragraph ("A note, " "loud" " and plain.")))
+
+### --tree: each element a line, its attributes, then the computed properties that are not their initial values
+
+```browse
+(write (browse-tree "tests/fixtures/web/styled.html"))
+```
+---
+    "html {display: block}\n  head {display: none}\n    title {display: none}\n      \"Styled\"\n    link rel=\"stylesheet\" href=\"site.css\" {display: none}\n    link rel=\"stylesheet\" href=\"none.css\" {display: none}\n    style {display: none}\n      \".gone { display: none } h1 { color: #c00 }\"\n  body {display: block}\n    h1 {display: block; color: rgb(204 0 0); font-weight: 700}\n      \"Styled Page\"\n    p class=\"note\" {display: block; font-style: italic; text-decoration-line: underline}\n      \"A note, \"\n      span style=\"font-weight: bold\" {font-weight: 700; font-style: italic}\n        \"loud\"\n      \" and plain.\"\n    p class=\"gone\" {display: none}\n      \"Not shown.\"\n"
+
+### a document that is not an HTML page has no tree
+
+```browse
+(write (guard (e (e msg)) (browse-tree "tests/fixtures/index.md")))
+```
+---
+    "not an HTML page, so it has no tree"
 
 ## pdf
 

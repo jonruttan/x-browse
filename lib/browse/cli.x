@@ -9,6 +9,7 @@
 ;   x -l browse -- [LOCATION ...]               browse, a tab for each
 ;   x -l browse -- -d [-w N] LOCATION           the document as text
 ;   x -l browse -- -t FORMAT LOCATION           the document in a format
+;   x -l browse -- -T LOCATION                  an HTML page's elements and styles
 ;
 ; The options are one declaration to the platform's Opts, which parses
 ; them and prints the help.  With no location the browser opens the
@@ -38,7 +39,7 @@
 (import browse/doc doc-load doc-piped)
 (import browse/browser browse-make browse-open! browse-refresh! browse-key! browse-resize! browse-draw! browse-quit?
   browse-repaint? browse-tabs browse-message browse-pictures browse-picture-column browse-bookmarks!)
-(import browse/dump browse-dump browse-html browse-write)
+(import browse/dump browse-dump browse-tree browse-html browse-write)
 
 (def browse-version "0.1.0")
 
@@ -50,6 +51,7 @@
     (list (Opts flag "-d" "--dump" "Write the first location as text and exit, as lynx -dump does")
           (Opts arg "-w" "--width" "N" "Columns for --dump, 80 unless given, 10 at least")
           (Opts arg "-t" "--to" "FORMAT" "Write the first location as FORMAT and exit: text, as --dump, or markdown, html or pdf")
+          (Opts flag "-T" "--tree" "Write the first location, an HTML page, as its elements and exit: a line each, with its computed style")
           (Opts flag "-V" "--version" "Print the version and exit")
           (Opts flag "-h" "--help" "Print this help and exit"))
     (pair (lit help) #f)))
@@ -76,15 +78,18 @@
 ; The first of LOCS written in FORMAT: text is the dump, the document laid
 ; out as the browser shows it with its links listed; any other is the
 ; platform's writer for it.  For -, standard input is read to its end
-; first: the whole document is written.
+; first: the whole document is written.  With TREE it is an HTML page's
+; elements instead (browse-tree).
 (def %dump
-  (fn (_ locs width format)
+  (fn (_ locs width format tree)
     (if (null? locs) (do (%say 2 (Opts usage browse-options)) 2)
       (guard (e (do (%say 2 (Str8 append "x-browse: " (%err-text e) ": " (first locs) "\n")) 1))
         (do (def load (if (str=? (first locs) "-")
                         ((fn (_ in) (%input-all! in) (%loader in)) (%input-make (%input-fd)))
                         doc-load))
-            (if (str=? format "text") (%say 1 (browse-dump (first locs) width load)) (%emit 1 (browse-write (first locs) format load)))
+            (match (tree (%say 1 (browse-tree (first locs) load)))
+                   ((str=? format "text") (%say 1 (browse-dump (first locs) width load)))
+                   (#t (%emit 1 (browse-write (first locs) format load))))
             0)))))
 
 (def %err-text
@@ -314,7 +319,8 @@
         (do (%say 2 "x-browse: --width takes a number of columns, 10 or more\n") 2))
       ((not (List includes? format (%formats)))
         (do (%say 2 (Str8 append "x-browse: --to takes " (Str8 join ", " (%formats)) ", not " format "\n")) 2))
-      ((if (Opts on? opts "-d") #t (not (null? (Opts value opts "-t")))) (%dump locs width format))
+      ((Opts on? opts "-T") (%dump locs width format #t))
+      ((if (Opts on? opts "-d") #t (not (null? (Opts value opts "-t")))) (%dump locs width format #f))
       (#t (%browse (if (null? locs) (list (if (Sys isatty (%input-fd)) "." "-")) locs))))))
 
 (provide browse/cli browse-main browse-options browse-version)

@@ -40,6 +40,10 @@
 ; answers the lines of those pictures that are in the window, each with
 ; its row.  An image that does not load stays its brackets alone.
 ;
+; An HTML page is shown in its styles (see browse/doc): s turns them off
+; and on, for every tab.  Off, its text is in the terminal's own colours
+; and weight; what the styles hide stays hidden.
+;
 ; Documents are loaded by the browser's loader, (doc-load LOC) unless
 ; one is given, and (LOADER LOC post BODY) for a form sent by POST, BODY
 ; a query or a multipart (RUN . CONTENT-TYPE): a
@@ -61,7 +65,7 @@
 (import x/tui/panes)
 (import tui/tile Tile)
 (import tui/bar Bar)
-(import browse/doc doc-resolve doc-fragment doc-slug doc-load doc-at doc-blocks doc-title doc-query doc-multipart)
+(import browse/doc doc-resolve doc-fragment doc-slug doc-load doc-at doc-blocks doc-unstyled doc-title doc-query doc-multipart)
 (import browse/side side-left side-right side-backlinks side-linking)
 
 ; A browser is a vector: 0 the tabs, 1 each tab's state in the tabs'
@@ -77,7 +81,8 @@
 ; pages under the root as (side-backlinks) answers them, or #f before
 ; they are looked for, 20 the root, the directory the files are under,
 ; 21 its directories shown open, 22 the file the bookmarks are kept in,
-; or nil, 23 and 24 what the left and right sides were made from.  A tab's state is a vector: 0 the location, 1 the
+; or nil, 23 and 24 what the left and right sides were made from, 25
+; whether pages are shown in their styles.  A tab's state is a vector: 0 the location, 1 the
 ; document, 2 the history, newest first, each (LOCATION DOCUMENT TOP
 ; SELECTED).  A question is (WHAT . TEXT): WHAT here or tab for a
 ; location to open there, search, or field for the selected field's text.
@@ -156,6 +161,7 @@
                            (List map (fn (_ k) (list (lit hardbreak))) (List range 0 (+ (%picture-height b doc) 1))))))
                  (%inline-image b (doc-resolve loc (List ref 1 x)))))
               ((eq? (first x) (lit link)) (list (list (lit link) (List ref 1 x) (List ref 2 x) (self (List ref 3 x)))))
+              ((eq? (first x) (lit styled)) (list (list (lit styled) (List ref 1 x) (self (List ref 2 x)))))
               ((match ((eq? (first x) (lit emph)) #t) ((eq? (first x) (lit strong)) #t) (#t #f))
                 (list (list (first x) (self (List ref 1 x)))))
               (#t (list x))))
@@ -174,14 +180,18 @@
          bs))
      blocks)))
 
+; DOC's blocks as B shows them: without their styles when those are off.
+(def %shown-blocks
+  (fn (_ b doc) (if (%get b 25) (doc-blocks doc) (doc-unstyled (doc-blocks doc)))))
+
 ; DOC, at LOC, laid out for B: an image's page empty, a page's images
 ; inline when they are on.
 (def %page
   (fn (_ b loc doc)
     (match ((eq? (first doc) (lit text)) (Page text (rest doc) (%main-cols b)))
            ((eq? (first doc) (lit image)) (Page text "" (%main-cols b)))
-           ((%get b 12) (Page markdown (%with-pictures b loc (doc-blocks doc)) (%main-cols b)))
-           (#t (Page markdown (doc-blocks doc) (%main-cols b))))))
+           ((%get b 12) (Page markdown (%with-pictures b loc (%shown-blocks b doc)) (%main-cols b)))
+           (#t (Page markdown (%shown-blocks b doc) (%main-cols b))))))
 
 (def %err-text
   (fn (_ e)
@@ -317,6 +327,7 @@
               ((eq? (first x) (lit field))
                 ((fn (_ n) (Vector set! 0 (+ n 1) k) (f n x)) (Vector ref 0 k)))
               ((eq? (first x) (lit link)) (list (lit link) (List ref 1 x) (List ref 2 x) (self (List ref 3 x))))
+              ((eq? (first x) (lit styled)) (list (lit styled) (List ref 1 x) (self (List ref 2 x))))
               ((match ((eq? (first x) (lit emph)) #t) ((eq? (first x) (lit strong)) #t) (#t #f))
                 (list (first x) (self (List ref 1 x))))
               (#t x)))
@@ -531,9 +542,17 @@
     (%lay-out! b)
     (%say! b (if (%get b 12) "images inline" "images as links"))))
 
+; The pages' styles turned on or off, every tab laid out again.
+(def %styles!
+  (fn (_ b)
+    (%put! b 25 (not (%get b 25)))
+    (%lay-out! b)
+    (%say! b (if (%get b 25) "page styles on" "page styles off"))))
+
 (def browse-make
   (fn (_ rows cols . loader)
-    (def b (Vector make 25 ()))
+    (def b (Vector make 26 ()))
+    (%put! b 25 #t)
     (%put! b 0 (Tabs make))
     (%put! b 2 rows)
     (%put! b 3 cols)
@@ -821,6 +840,7 @@
           ((%key? key (list "O")) (%put! b 5 (pair (lit tab) "")))
           ((%key? key (list "r")) (do (%put! b 19 #f) (%reload! b)))
           ((%key? key (list "i")) (%inline! b))
+          ((%key? key (list "s")) (%styles! b))
           ((%key? key (list ">")) (Tabs next (%tabs b)))
           ((%key? key (list "<")) (Tabs prev (%tabs b)))
           ((%key? key (list "[")) (%toggle-side! b (lit left)))

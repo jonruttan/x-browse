@@ -32,6 +32,7 @@
       "- `Left` `h` `Backspace`: back"
       "- `o`: open a location; `O`: open one in a new tab"
       "- `r`: load this document again"
+      "- `s`: show pages without their styles, or with them again"
       ""
       "An image is linked as its text in brackets: `Enter` shows it, fitted to the window, and back returns; `i` shows images in the page, below their brackets, or as links again.  PNG and GIF images are shown, a GIF's first image; 24-bit colour when `COLORTERM` is `truecolor` or `24bit`, else 256 colours."
       ""

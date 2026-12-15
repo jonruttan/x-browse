@@ -13,8 +13,9 @@
 ; host.  `#FRAGMENT` names a heading of the document, by the slug
 ; GitHub gives it.
 ;
-; A document is (KIND . CONTENT): markdown with its blocks, html or pdf
-; with its title (or nil) and then its blocks, image with its width, height and
+; A document is (KIND . CONTENT): markdown with its blocks, pdf with its
+; title (or nil) and then its blocks, html with (TITLE . TREE) and then
+; its blocks, image with its width, height and
 ; RGBA pixels as (Png decode) or (Gif decode) answers them, or text with
 ; its string.  Bytes that start with PNG's or GIF's signature are an
 ; image, and bytes that start %PDF- a PDF, read into the headings and
@@ -28,7 +29,15 @@
 ; no name and no type: (doc-piped BYTES N) reads them as a page that
 ; starts <!doctype html or <html is HTML, else by their signature, else
 ; as text.  (doc-blocks DOC) answers the blocks of
-; either kind, as x/tui/page lays them out.  A form sent by POST loads
+; either kind, as x/tui/page lays them out.
+;
+; An HTML page is read with its styles (x/codec/css): its own <style>
+; elements and the sheets it links, each fetched from the web or read
+; from a file, resolved against the page's location; a sheet that does
+; not load is left out.  What the styles hide is not in the blocks, and
+; text in another colour, weight, slant or decoration is in a (styled
+; STYLE INLINES); (doc-unstyled BLOCKS) takes those out.  (doc-tree DOC)
+; is the page's element tree, each element with its style.  A form sent by POST loads
 ; its action with the method and the body, (doc-load LOC post BODY), the
 ; body a query (doc-query) answers, application/x-www-form-urlencoded, or
 ; for a form whose encoding is multipart, (RUN . CONTENT-TYPE) as
@@ -44,6 +53,8 @@
 (import x/sys/file)
 (import x/net/http)
 (import x/codec/document)
+(import x/codec/html)
+(import x/codec/css)
 (import x/codec/png)
 (import x/codec/gif)
 (import x/codec/base64)
@@ -187,11 +198,37 @@
            ((not (null? typed)) typed)
            (#t (Document format (first (%cut "?" name)))))))
 
-; TEXT, N bytes of it, as the document FORMAT names: Markdown its blocks,
-; HTML and a PDF their title and blocks, as (Document read) reads them,
-; and text or no format the string.
+; The text of the style sheet at LOC, or nil: a web location's when it
+; answers with a 2xx status, or a file's.  A sheet at any other location,
+; and one that does not load, is nil.
+(def %sheet
+  (fn (self loc)
+    (def path (first (doc-fragment loc)))
+    (guard (e ())
+      (match
+        ((doc-web? path)
+          ((fn (_ r)
+             ((fn (_ status) (if (if (< 199 status) (< status 300) #f) (bytes->str (rest (Assoc find (lit body) r))) ()))
+              (rest (Assoc find (lit status) r))))
+           (Http get path)))
+        ((Str8 starts? "file://" path) (self (Str8 sub 7 (- (Str8 length path) 7) path)))
+        ((doc-scheme? path) ())
+        ((eq? (File type path) (lit file)) (File read-all path))
+        (#t ())))))
+
+; The HTML page TEXT found at AT, (html (TITLE . TREE) . BLOCKS): its
+; blocks in its styles (Css page), the sheets it links fetched against
+; AT, and its element tree, styled.
+(def doc-html
+  (fn (_ at text)
+    ((fn (_ page) (pair (lit html) (pair (pair (Html title text) (first page)) (rest page))))
+     (Css page text (fn (_ href) (%sheet (doc-resolve at href)))))))
+
+; TEXT, N bytes of it, found at AT, as the document FORMAT names: Markdown
+; its blocks, a PDF its title and blocks, as (Document read) reads them,
+; an HTML page as (doc-html) reads it, and text or no format the string.
 (def %document
-  (fn (_ format text n)
+  (fn (_ at format text n)
     (def kind (match ((null? format) (lit text))
                      ((str=? format "markdown") (lit markdown))
                      ((str=? format "html") (lit html))
@@ -201,10 +238,10 @@
            (#t ((fn (_ s)
                   (match ((eq? kind (lit text)) (pair kind s))
                          ((eq? kind (lit markdown)) (pair kind (rest (Document read format s))))
-                         (#t (pair kind (Document read format s)))))
+                         (#t (doc-html at s))))
                 (if (< n (Str8 length text)) (Str8 sub 0 n text) text))))))
 
-(def %markdown (fn (_ text) (%document "markdown" text (Str8 length text))))
+(def %markdown (fn (_ text) (%document "" "markdown" text (Str8 length text))))
 
 ; The N BYTES found at NAME, AT the location asked for, served as TYPE: a
 ; PNG or a GIF by its signature an image, any other image type one this
@@ -214,7 +251,7 @@
     (match ((%picture? bytes) (%image bytes n))
            ((if (null? (Document format "" bytes)) (Str8 starts? "image/" type) #f)
              (Err raise (lit value) (Str8 append "an image this browser cannot show: " type) at))
-           (#t (%document (%format-of name type bytes) bytes n)))))
+           (#t (%document name (%format-of name type bytes) bytes n)))))
 ; Where TEXT's first byte past white space is, from I.
 (def %unspaced
   (fn (self text i)
@@ -236,7 +273,7 @@
 (def doc-piped
   (fn (_ bytes n)
     (if (if (null? (Document format "" bytes)) (%html-start? bytes) #f)
-      (%document "html" bytes n)
+      (%document "-" "html" bytes n)
       (%read "-" "" "" bytes n))))
 
 ; The type a data: url names, text/plain when it names none.
@@ -262,7 +299,7 @@
          (Base64 decode-region (rest parts))))
       (if (Str8 starts? "image/" type)
         (Err raise (lit value) (Str8 append "an image in a data: url not in base64: " type) path)
-        ((fn (_ text) (%document (%type-format type) text (Str8 length text)))
+        ((fn (_ text) (%document path (%type-format type) text (Str8 length text)))
          (Http url-decode (rest parts)))))))
 
 ; Markdown text listing the directory DIR, its entries linked, a
@@ -376,8 +413,44 @@
                  ((eq? (first x) (lit link)) (self (List ref 3 x)))
                  ((eq? (first x) (lit image)) (self (List ref 3 x)))
                  ((eq? (first x) (lit html-inline)) "")
+                 ((eq? (first x) (lit styled)) (self (List ref 2 x)))
                  (#t (self (List ref 1 x)))))
         inlines))))
+
+; BLOCKS with each (styled STYLE INLINES) replaced by its inlines: the
+; page's text in the terminal's own colours and weight.  What its styles
+; hide stays hidden.
+(def doc-unstyled
+  (fn (_ blocks)
+    (def inlines
+      (fn (self xs)
+        (List flat-map
+          (fn (_ x)
+            (match
+              ((str? x) (list x))
+              ((eq? (first x) (lit styled)) (self (List ref 2 x)))
+              ((eq? (first x) (lit link)) (list (list (lit link) (List ref 1 x) (List ref 2 x) (self (List ref 3 x)))))
+              ((eq? (first x) (lit image)) (list (list (lit image) (List ref 1 x) (List ref 2 x) (self (List ref 3 x)))))
+              ((match ((eq? (first x) (lit emph)) #t) ((eq? (first x) (lit strong)) #t) (#t #f))
+                (list (list (first x) (self (List ref 1 x)))))
+              (#t (list x))))
+          xs)))
+    ((fn (self bs)
+       (List map
+         (fn (_ b)
+           (match
+             ((eq? (first b) (lit heading)) (list (lit heading) (List ref 1 b) (inlines (List ref 2 b))))
+             ((eq? (first b) (lit paragraph)) (list (lit paragraph) (inlines (List ref 1 b))))
+             ((eq? (first b) (lit block-quote)) (list (lit block-quote) (self (List ref 1 b))))
+             ((eq? (first b) (lit list))
+               (list (lit list) (List ref 1 b) (List ref 2 b) (List ref 3 b)
+                     (List map (fn (_ item) (self item)) (List ref 4 b))))
+             ((eq? (first b) (lit table))
+               (list (lit table) (List ref 1 b) (List ref 2 b)
+                     (List map (fn (_ row) (List map (fn (_ cell) (inlines cell)) row)) (List ref 3 b))))
+             (#t b)))
+         bs))
+     blocks)))
 
 ; The blocks of a Markdown, HTML or PDF document; nil for text.
 (def doc-blocks
@@ -387,11 +460,18 @@
            ((eq? (first doc) (lit pdf)) (rest (rest doc)))
            (#t ()))))
 
+; An HTML page's element tree (x/codec/dom), each element with its style
+; (Css computed); nil for any other document.
+(def doc-tree
+  (fn (_ doc) (if (eq? (first doc) (lit html)) (rest (first (rest doc))) ())))
+
 ; A document's title: an HTML page's <title> or a PDF's, else its first heading's
 ; text, else the last part of LOC.
 (def doc-title
   (fn (_ loc doc)
-    (def t (if (if (eq? (first doc) (lit html)) #t (eq? (first doc) (lit pdf))) (first (rest doc)) ()))
+    (def t (match ((eq? (first doc) (lit html)) (first (first (rest doc))))
+                  ((eq? (first doc) (lit pdf)) (first (rest doc)))
+                  (#t ())))
     (def h (if (null? t) (List find (fn (_ b) (eq? (first b) (lit heading))) (doc-blocks doc)) ()))
     (match
       ((not (null? t)) t)
@@ -403,4 +483,4 @@
          (first (doc-fragment loc))))
       (#t (doc-inline-text (List ref 2 h))))))
 
-(provide browse/doc doc-scheme? doc-web? doc-fragment doc-resolve doc-slug doc-load doc-piped doc-at doc-blocks doc-title doc-inline-text doc-query doc-multipart)
+(provide browse/doc doc-scheme? doc-web? doc-fragment doc-resolve doc-slug doc-load doc-piped doc-html doc-at doc-blocks doc-tree doc-unstyled doc-title doc-inline-text doc-query doc-multipart)

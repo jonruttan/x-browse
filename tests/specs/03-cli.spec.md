@@ -11,10 +11,10 @@ accepts is what usage prints, in short and --long spellings.
 
 ```browse
 (def text (Opts usage browse-options))
-(write (List map (fn (_ s) (Str8 includes? s text)) (list "-d,--dump" "-w,--width" "-t,--to" "-V,--version" "-h,--help" "x -l browse --")))
+(write (List map (fn (_ s) (Str8 includes? s text)) (list "-d,--dump" "-w,--width" "-t,--to" "-T,--tree" "-V,--version" "-h,--help" "x -l browse --")))
 ```
 ---
-    (#t #t #t #t #t #t)
+    (#t #t #t #t #t #t #t)
 
 ### short, long and --long=value spell one option; locations pass through; an unknown option is named
 

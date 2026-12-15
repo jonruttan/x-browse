@@ -225,6 +225,20 @@ time: the tab bar, the window, and the status line.
 ---
     ((" 1 Pics" "Pics" "" "A dot: [a dot]" "" "here." "" "None: [gone]" "images inline            1-7/9") "images inline" ((4 . "\x1b[0;38;2;255;0;0m▀\x1b[0;38;2;0;255;0m▀\x1b[0m")) ((3 . "\x1b[0;38;5;196m▀\x1b[0;38;5;46m▀\x1b[0m")) ("images as links" () "A dot: [a dot] here."))
 
+## styles
+
+### a page is drawn in its styles; s draws every page without them, and s again with them
+
+```browse
+(def b (spec-browse 6 30 (list (pair "red.html" "<p><span style=\"color: red\">red</span> and plain</p>")) "red.html" ()))
+(def at (fn (_) (Screen style-at (browse-draw! b (Screen make 6 30)) 1 0)))
+(write (list (at) (do (browse-key! b "s") (list (at) (browse-message b)))
+             (do (browse-key! b "s") (list (at) (browse-message b)))
+             (List ref 1 (spec-screen b 6 30))))
+```
+---
+    (50432 (0 "page styles off") (50432 "page styles on") "red and plain")
+
 ## standard input
 
 ### a document that grows is loaded again where it stands: the top line kept, the other tabs left as they were
