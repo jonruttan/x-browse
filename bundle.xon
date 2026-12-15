@@ -8,6 +8,7 @@
 
 ; v0.67.0 is the floor: x/tui/screen marks its closures for a compiled
 ; image, and they compile at their first call after a load, not at boot.
+; v0.70.0 has x/codec/css and x/codec/dom, a page's styles and its tree.
 (requires-release "v0.70.0")
 
 ; The sides' title bars are its widgets.

@@ -8,6 +8,7 @@ x -l browse                               # the current directory
 CMD | x -l browse -- -                    # a page piped in, shown as it comes
 x -l browse -- -d [-w N] LOCATION         # the document as text, and exit
 x -l browse -- -t FORMAT LOCATION         # the document in a format, and exit
+x -l browse -- -T LOCATION                # an HTML page's elements, and exit
 x -l browse -- -d tests/fixtures/notes.txt | sed 1q -> plain text
 x -l browse -- -V 2>&1 | tail -1 -> x-browse 0.1.0
 x -l browse -- -d nosuchfile 2>&1 -> x-browse: no such file: nosuchfile
@@ -37,6 +38,9 @@ x -l browse -- -d 'data:text/html,<b>Hi</b> there' -> Hi there
 x -l browse -- -d 'data:text/html,<form><input value=a></form>' | tr -s _ -> a_
 x -l browse -- -t markdown 'data:text/html,<h1>Hi</h1>' -> # Hi
 x -l browse -- -t markdown tests/fixtures/page.html | sed 1q -> # Fixture Page
+x -l browse -- -d tests/fixtures/web/styled.html | sed 1q -> Styled Page
+x -l browse -- -T tests/fixtures/web/styled.html | grep -c color -> 2
+x -l browse -- -T LICENSE 2>&1 | cut -d, -f1 -> x-browse: not an HTML page
 x -l browse -- -t no LICENSE 2>&1 | cut -d, -f1 -> x-browse: --to takes markdown
 printf '<!doctype html><h1>Hi</h1>' | x -l browse -- -d - -> Hi
 printf 'plain *text*' | x -l browse -- -d - -> plain *text*
@@ -47,6 +51,7 @@ printf 'plain *text*' | x -l browse -- -d - -> plain *text*
 | `-d`, `--dump`         | the document as text, as lynx's `-dump`          |
 | `-w`, `--width N`      | columns for the dump: 80, 10 at least            |
 | `-t`, `--to FORMAT`    | `text`, as the dump; `markdown`, `html` or `pdf` |
+| `-T`, `--tree`         | an HTML page's elements, each its computed style |
 | `-V` `-h`              | the version; the help                            |
 | `[1]` before a link    | its number in the list after the document        |
 | a form's field         | drawn as the browser draws it                    |
@@ -72,6 +77,7 @@ printf 'plain *text*' | x -l browse -- -d - -> plain *text*
 | `m`                    | bookmark the page, or let its bookmark go        |
 | `1` to `9`, `x`        | that tab; close this tab                         |
 | `i`                    | a page's images inline, or as links again        |
+| `s`                    | pages without their styles, or with them again   |
 | `?`                    | the keys, in a new tab                           |
 | Ctrl-L                 | draw the screen again                            |
 | `q` Ctrl-C             | quit                                             |
@@ -97,7 +103,7 @@ printf 'plain *text*' | x -l browse -- -d - -> plain *text*
 | a GIF shows its first image                 | it moves                      |
 | no cookies are kept                         | kept                          |
 | no scripts run                              | run                           |
-| no stylesheets apply                        | applied                       |
+| styles colour, weight and hide text         | and size and place it         |
 
 ## More
 

@@ -11,6 +11,9 @@
 ; list of where the links go, by number.  In another format it is the
 ; document's blocks, written by the platform's writer for it.  The
 ; document is loaded by (doc-load LOC) unless a loader is given.
+;
+; --tree writes an HTML page as its elements instead, a line each, each
+; with the computed properties it has that are not their initial values.
 
 (module browse/dump)
 
@@ -18,7 +21,11 @@
 (import x/tui/page)
 (import x/tui/picture)
 (import x/codec/document)
-(import browse/doc doc-resolve doc-load doc-at doc-blocks doc-title)
+(import x/codec/html)
+(import x/codec/dom)
+(import x/codec/css)
+(import x/core/doors int/ io-write-to-str)
+(import browse/doc doc-resolve doc-load doc-at doc-blocks doc-tree doc-title)
 
 ; INLINES with each link and image led by "[N]", N counted in BOX.
 (def %mark-inlines
@@ -33,6 +40,7 @@
                       (list (first x) (List ref 1 x) (List ref 2 x) (self (List ref 3 x) box)))))
           ((match ((eq? (first x) (lit emph)) #t) ((eq? (first x) (lit strong)) #t) (#t #f))
             (list (list (first x) (self (List ref 1 x) box))))
+          ((eq? (first x) (lit styled)) (list (list (lit styled) (List ref 1 x) (self (List ref 2 x) box))))
           (#t (list x))))
       inlines)))
 
@@ -86,6 +94,72 @@
          (Page markdown (%mark-blocks (doc-blocks doc) (Vector of 0)) width)))
       (#t (Str8 join "" (List map (fn (_ l) (Str8 append l "\n")) (%lines (Page text (rest doc) width))))))))
 
+; --- the tree ----------------------------------------------------------------
+
+; The computed properties of an element no sheet styles and nothing is
+; above: each property's initial value.
+(def %initial
+  (fn (_) (Css computed (first (Dom children (Css style! (Html tree "<x-browse-none>") ()))))))
+
+; A computed value as CSS writes it: a keyword or a number as it is,
+; decorations their names or none, a colour rgb(R G B), with / A% for one
+; not opaque, A its alpha as a whole percentage, and transparent for one
+; wholly clear.
+(def %value-text
+  (fn (_ v)
+    (match ((str? v) v)
+           ((null? v) "none")
+           ((not (pair? v)) (%number->str v))
+           ((str? (first v)) (Str8 join " " v))
+           ((= (List ref 3 v) 0) "transparent")
+           (#t (Str8 append "rgb(" (Str8 join " " (List map %number->str (List take 3 v)))
+                 (if (= (List ref 3 v) 255) ""
+                   (Str8 append " / " (%number->str (int/ (+ (* (List ref 3 v) 200) 255) 510)) "%"))
+                 ")")))))
+
+; NODE's computed properties that are not INITIAL's, as " {NAME: VALUE;
+; ...}", or "" when none differs or NODE has no style.
+(def %style-text
+  (fn (_ node initial)
+    ((fn (_ set)
+       (if (null? set) ""
+         (Str8 append " {"
+           (Str8 join "; " (List map (fn (_ p) (Str8 append (first p) ": " (%value-text (rest p)))) set))
+           "}")))
+     (List filter (fn (_ p) (not (equal? (rest p) (rest (Assoc find (first p) initial))))) (Css computed node)))))
+
+(def %blank? (fn (_ s) (str=? (Str8 trim s) "")))
+
+; TREE's elements and text a line each, indented two spaces a level, as
+; (Dom outline) writes them, each element followed by the computed
+; properties it has that are not their initial values.
+(def %tree-text
+  (fn (_ tree)
+    (def initial (%initial))
+    (def out (Vector of ()))
+    (def line! (fn (_ depth s) (Vector set! 0 (pair (Str8 append (Str8 make (* depth 2) #\space) s "\n") (Vector ref 0 out)) out)))
+    ((fn (self node depth)
+       (def below (fn (_ d) (List for-each (fn (_ k) (self k d)) (Dom children node))))
+       (match ((eq? (Dom kind node) (lit text))
+                (unless (%blank? (Dom text node)) (line! depth (io-write-to-str (Dom text node)))))
+              ((eq? (Dom kind node) (lit element))
+                (do (line! depth
+                      (Str8 append (Dom name node)
+                        (Str8 join "" (List map (fn (_ a) (Str8 append " " (first a) "=" (io-write-to-str (rest a)))) (Dom attrs node)))
+                        (%style-text node initial)))
+                    (below (+ depth 1))))
+              (#t (below depth))))
+     tree 0)
+    (Str8 join "" (List reverse (Vector ref 0 out)))))
+
+; The HTML page at LOC as its element tree, with each element's computed
+; style.  Any other document has no tree, and raises.
+(def browse-tree
+  (fn (_ at . loader)
+    (def got (doc-at at ((if (null? loader) doc-load (first loader)) at)))
+    (when (null? (doc-tree (rest got))) (Err raise (lit value) "not an HTML page, so it has no tree" at))
+    (%tree-text (doc-tree (rest got)))))
+
 ; The document at LOC written as FORMAT, a format the platform writes
 ; (Document formats): the file, (BUF START LENGTH), its blocks under its
 ; title.  A text document is the one block (Document read) reads text as;
@@ -102,4 +176,4 @@
 ; The document at LOC as an HTML page.
 (def browse-html (fn (_ at) (first (browse-write at "html"))))
 
-(provide browse/dump browse-dump browse-html browse-write)
+(provide browse/dump browse-dump browse-tree browse-html browse-write)

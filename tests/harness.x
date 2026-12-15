@@ -11,7 +11,6 @@
 (import browse/base)
 (import x/sys/gc)
 (import x/codec/markdown)
-(import x/codec/html)
 (import x/tui/screen)
 
 ; A loader over SITE, ((LOCATION . TEXT) ...), a location ending .html
@@ -36,7 +35,7 @@
               (pair (lit markdown)
                     (Markdown parse (Str8 append "# Sent\n\npost "
                                       (if (str? (List ref 1 more)) (List ref 1 more) "multipart"))))))
-        ((Str8 ends? ".html" name) (pair (lit html) (pair (Html title (rest p)) (Html parse (rest p)))))
+        ((Str8 ends? ".html" name) (doc-html name (rest p)))
         (#t (pair (lit markdown) (Markdown parse (rest p))))))))
 
 ; A ROWS by COLS browser on SITE, LOCATION open, and each of KEYS taken:
