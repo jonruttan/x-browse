@@ -12,6 +12,8 @@
 (import x/sys/gc)
 (import x/codec/markdown)
 (import x/tui/screen)
+(import x/codec/layout)
+(import gfx/canvas)
 
 ; A loader over SITE, ((LOCATION . TEXT) ...), a location ending .html
 ; HTML and any other Markdown, or ((LOCATION . DOCUMENT) ...) for a

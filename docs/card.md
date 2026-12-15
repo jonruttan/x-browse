@@ -9,6 +9,9 @@ CMD | x -l browse -- -                    # a page piped in, shown as it comes
 x -l browse -- -d [-w N] LOCATION         # the document as text, and exit
 x -l browse -- -t FORMAT LOCATION         # the document in a format, and exit
 x -l browse -- -T LOCATION                # an HTML page's elements, and exit
+x -l browse -- -G LOCATION                # the page in a window
+x -l browse -- -W [-L ADDR[:PORT]] LOCATION   # in a browser's tab
+x -l browse -- -W -L :0 2>&1 | tail -1 | cut -c1-24 -> x-browse: --listen takes
 x -l browse -- -d tests/fixtures/notes.txt | sed 1q -> plain text
 x -l browse -- -V 2>&1 | tail -1 -> x-browse 0.1.0
 x -l browse -- -d nosuchfile 2>&1 -> x-browse: no such file: nosuchfile
@@ -52,6 +55,9 @@ printf 'plain *text*' | x -l browse -- -d - -> plain *text*
 | `-w`, `--width N`      | columns for the dump: 80, 10 at least            |
 | `-t`, `--to FORMAT`    | `text`, as the dump; `markdown`, `html` or `pdf` |
 | `-T`, `--tree`         | an HTML page's elements, each its computed style |
+| `-G`, `--window`       | the first location in a window, through SDL3     |
+| `-W`, `--web`          | in a browser's tab, at the address printed       |
+| `-L`, `--listen A[:P]` | where the tab is served: 127.0.0.1, from 8080    |
 | `-V` `-h`              | the version; the help                            |
 | `[1]` before a link    | its number in the list after the document        |
 | a form's field         | drawn as the browser draws it                    |
