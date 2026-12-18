@@ -10,7 +10,10 @@
   doc-scheme? doc-web? doc-fragment doc-resolve doc-slug doc-load doc-piped doc-html doc-at doc-blocks doc-tree
   doc-unstyled doc-title doc-query
   browse-make browse-open! browse-refresh! browse-key! browse-resize! browse-draw! browse-quit? browse-tabs
-  browse-location browse-message browse-pictures browse-picture-column browse-bookmarks! browse-root!)
+  browse-location browse-message browse-pictures browse-picture-column browse-bookmarks! browse-root!
+  paint-make paint-surface paint-draw! paint-clear! paint-line-height paint-bar! paint-bar-width
+  window-make window-open! window-resize! window-event! window-frame! window-quit? window-dirty?
+  window-location window-message window-top window-selected window-run)
 
 (import browse/doc doc-scheme? doc-web? doc-fragment doc-resolve doc-slug doc-load doc-piped doc-html doc-at doc-blocks
   doc-tree doc-unstyled doc-title doc-query)
@@ -18,3 +21,6 @@
 (import browse/browser browse-make browse-open! browse-refresh! browse-key! browse-resize! browse-draw! browse-quit?
   browse-tabs browse-location browse-message browse-pictures browse-picture-column browse-bookmarks! browse-root!)
 (import browse/cli browse-main browse-options browse-version)
+(import browse/paint paint-make paint-surface paint-draw! paint-clear! paint-line-height paint-bar! paint-bar-width)
+(import browse/window window-make window-open! window-resize! window-event! window-frame! window-quit?
+  window-dirty? window-location window-message window-top window-selected window-run)

@@ -13,6 +13,8 @@ scripts and keeps no cookies.
     x -l browse -- -d [-w N] LOCATION
     x -l browse -- -t FORMAT LOCATION
     x -l browse -- -T LOCATION
+    x -l browse -- -G LOCATION
+    x -l browse -- -W [-L ADDRESS[:PORT]] LOCATION
     x -l browse -- -V | -h
 
 A location is a path, a `file://`, `http://` or `https://` url, a `data:`
@@ -174,6 +176,33 @@ not hold.  A sheet that does not load is left out.
 `s` shows every page without its styles, in the terminal's own colours
 and weight, and with them again.  What the styles hide stays hidden.
 
+## A window
+
+`-G`, `--window`, shows the first location in a window instead of the
+terminal, and `-W`, `--web`, in a browser's tab at the address it prints.
+`-L`, `--listen ADDRESS[:PORT]`, says where the tab's page is served:
+127.0.0.1 and the first free port from 8080 unless given, any free port
+for an address alone.  A window needs SDL3 on the machine; a tab needs
+nothing.
+
+    x -l browse -- -G README.md
+    x -l browse -- -W -L 0.0.0.0:8000 https://example.com/
+
+The page is laid out in pixels, as wide as the window less a browser's
+margin, in the fonts of the gfx library: Roboto, Roboto Bold for bold
+text and headings, Roboto Mono for code.  Italic is the upright face
+sheared.  Running text is 16 pixels an em and a heading its level's
+share, as a browser's own sheet sets them, at as many pixels a point as
+the screen has.  A PNG or a GIF in the page is drawn where it stands,
+a pixel a point.  The colours are the terminal's 256: black on white, a
+link blue.
+
+There is one page and a status line: no tabs, no side panes, no
+search.  The moving keys, Tab and `p`, Enter, the back keys, `r`, `s`
+and `q` are the terminal's; the wheel scrolls and a click on a link
+follows it.  A form's fields are drawn and not filled in, and a link to
+a heading in the page does not move to it.
+
 ## Images
 
 An image in a page is its alternative text in brackets, a link to the
@@ -213,6 +242,7 @@ fixtures.
 
 ## Not yet
 
+In a window: tabs, the side panes, search, forms and headings' links.
 Images other than PNG and GIF, and images in `data:` urls not in base64.
 A PDF's images,
 tables and columns, and an encrypted PDF.

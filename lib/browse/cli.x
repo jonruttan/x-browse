@@ -10,6 +10,8 @@
 ;   x -l browse -- -d [-w N] LOCATION           the document as text
 ;   x -l browse -- -t FORMAT LOCATION           the document in a format
 ;   x -l browse -- -T LOCATION                  an HTML page's elements and styles
+;   x -l browse -- -G LOCATION                  the page in a window
+;   x -l browse -- -W [-L ADDRESS[:PORT]] LOCATION   the page in a browser's tab
 ;
 ; The options are one declaration to the platform's Opts, which parses
 ; them and prints the help.  With no location the browser opens the
@@ -40,6 +42,9 @@
 (import browse/browser browse-make browse-open! browse-refresh! browse-key! browse-resize! browse-draw! browse-quit?
   browse-repaint? browse-tabs browse-message browse-pictures browse-picture-column browse-bookmarks!)
 (import browse/dump browse-dump browse-tree browse-html browse-write)
+(import x/sys/sdl)
+(import x/sys/web)
+(import browse/window window-run)
 
 (def browse-version "0.1.0")
 
@@ -52,6 +57,9 @@
           (Opts arg "-w" "--width" "N" "Columns for --dump, 80 unless given, 10 at least")
           (Opts arg "-t" "--to" "FORMAT" "Write the first location as FORMAT and exit: text, as --dump, or markdown, html or pdf")
           (Opts flag "-T" "--tree" "Write the first location, an HTML page, as its elements and exit: a line each, with its computed style")
+          (Opts flag "-G" "--window" "Show the first location in a window: the page and a status line")
+          (Opts flag "-W" "--web" "Show it in a browser's tab instead, at the address printed")
+          (Opts arg "-L" "--listen" "ADDRESS[:PORT]" "Where --web listens: 127.0.0.1 and a port from 8080 unless given")
           (Opts flag "-V" "--version" "Print the version and exit")
           (Opts flag "-h" "--help" "Print this help and exit"))
     (pair (lit help) #f)))
@@ -303,6 +311,37 @@
               (if (null? failed) 0
                 (do (%say 2 (Str8 append "x-browse: " (%err-text failed) "\n")) 1)))))))))
 
+; What --listen's value asks for, (ADDRESS . PORT): ADDRESS alone is any
+; free port there, and :PORT alone is this machine's own address.  Nil for
+; a port that is not one.
+(def %listen-of
+  (fn (_ a)
+    (def colon (Str8 index-of ":" a))
+    (if (null? colon) (pair a 0)
+      ((fn (_ port)
+         (if (if (null? port) #f (if (< 0 port) (< port 65536) #f))
+           (pair (if (= colon 0) "127.0.0.1" (Str8 sub 0 colon a)) port)
+           ()))
+       (%to-int (Str8 sub (+ colon 1) (- (Str8 length a) (+ colon 1)) a))))))
+
+; The first of LOCS in a window, through Sdl, or with WEB in a browser's
+; tab through Web, which prints its address and listens at LISTEN when
+; that is given: the exit status.  For -, standard input is read to its
+; end first.
+(def %window
+  (fn (_ locs web listen)
+    (guard (e (do (%say 2 (Str8 append "x-browse: " (%err-text e) "\n")) 1))
+      (if (if web #f (not (Sdl available?)))
+        (do (%say 2 "x-browse: no SDL3 to open a window with: --web shows the page in a browser's tab\n") 1)
+        (do (def load (if (str=? (first locs) "-")
+                        ((fn (_ in) (%input-all! in) (%loader in)) (%input-make (%input-fd)))
+                        doc-load))
+            (unless (null? listen) (Web listen! (first listen) (rest listen)))
+            ((fn (_ failed)
+               (if (null? failed) 0
+                 (do (%say 2 (Str8 append "x-browse: " (%err-text failed) "\n")) 1)))
+             (window-run (if web Web Sdl) locs load)))))))
+
 ; ARGS, the command line after the launcher's options: the exit status.
 (def browse-main
   (fn (_ args)
@@ -319,8 +358,13 @@
         (do (%say 2 "x-browse: --width takes a number of columns, 10 or more\n") 2))
       ((not (List includes? format (%formats)))
         (do (%say 2 (Str8 append "x-browse: --to takes " (Str8 join ", " (%formats)) ", not " format "\n")) 2))
+      ((if (null? (Opts value opts "-L")) #f (null? (%listen-of (Opts value opts "-L"))))
+        (do (%say 2 "x-browse: --listen takes an address, ADDRESS:PORT or :PORT\n") 2))
       ((Opts on? opts "-T") (%dump locs width format #t))
       ((if (Opts on? opts "-d") #t (not (null? (Opts value opts "-t")))) (%dump locs width format #f))
+      ((if (Opts on? opts "-G") #t (Opts on? opts "-W"))
+        (%window (if (null? locs) (list (if (Sys isatty (%input-fd)) "." "-")) locs) (Opts on? opts "-W")
+                 (if (null? (Opts value opts "-L")) () (%listen-of (Opts value opts "-L")))))
       (#t (%browse (if (null? locs) (list (if (Sys isatty (%input-fd)) "." "-")) locs))))))
 
 (provide browse/cli browse-main browse-options browse-version)

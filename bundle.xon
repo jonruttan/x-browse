@@ -14,6 +14,9 @@
 ; The sides' title bars are its widgets.
 (requires-bundle "tui" "v0.2.0" "jonruttan/x-lib-tui")
 
+; The window's text and pictures are drawn with its Canvas and Face.
+(requires-bundle "gfx" "v0.3.0" "jonruttan/x-lib-gfx")
+
 ; The state image carries the compiled closures of this bundle and of
 ; x/tui/screen.
 (image compiled)

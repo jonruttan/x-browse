@@ -1,0 +1,384 @@
+; # x-browse -- a terminal browser on x-lang
+;
+; ## lib/browse/window.x -- a page in a window, or in a browser's tab
+;
+; @author [Jon Ruttan](jonruttan@gmail.com)
+; @copyright 2026 Jon Ruttan
+; @license MIT No Attribution (MIT-0)
+;
+; A window shows one page and a status line: no tabs and no side panes.
+; The page is laid out in pixels (browse/paint) as wide as the window less
+; a margin, its text in the gfx library's faces and its PNG and GIF
+; pictures as they are.  The status line is the last thing said, else the
+; page's location, and how far down the page the window is.
+;
+; The keys are the terminal's for moving, for links, for going back, for
+; loading again and for the styles: j k, Space f b, d u, g G, Tab p, Enter
+; l, h Backspace, r, s, q, and the arrows.  The wheel scrolls, and a click
+; on a link follows it.  A form's fields are drawn and not filled in, and
+; a link to a heading does not move to it.
+;
+; (window-run FRONT ...) is the window itself, through Sdl or Web
+; (x/sys/sdl, x/sys/web): the picture is kept the window's own size in its
+; screen's pixels, asked again every second.  The rest of this file is the
+; window's state, which takes events and draws frames with no front.
+
+(module browse/window)
+
+(import x/type/vector)
+(import x/sys/posix)
+(import x/sys/gc)
+(import x/sys/web)
+(import x/codec/layout)
+(import x/tui/style)
+(import x/core/doors int/ int&)
+(import gfx/canvas)
+(import browse/doc doc-resolve doc-load doc-at doc-blocks doc-unstyled doc-title)
+(import browse/paint paint-make paint-surface paint-draw! paint-clear! paint-line-height paint-bar! paint-bar-width)
+
+; A page's margin in points: the body's in a browser's own sheet (HTML,
+; 15.3.3 The page: body { margin: 8px }).
+(def %margin-points 8)
+
+; Lines a step of the wheel scrolls: the setting Windows and Qt start
+; with (WheelScrollLines, QApplication::wheelScrollLines).
+(def %wheel-lines 3)
+
+; The window's size in points when it opens, before its own is known:
+; SVGA's.
+(def %open-width 800)
+(def %open-height 600)
+
+; How often the window's size is asked again, in milliseconds, and how
+; long the window sleeps with nothing to do, in microseconds: x-chess's
+; window's, which this one's loop follows.
+(def %size-ms 1000)
+(def %idle-us 8000)
+
+(def %bar-style (Style make (lit (reverse)) () ()))
+
+; --- the state ------------------------------------------------------------------
+
+; A window is a vector: 0 its loader, 1 its painter, 2 its canvas, 3 the
+; front's named keys, ((NAME . CODE) ...), 4 the page's location, 5 its
+; document, 6 its layout, 7 how far down the page and its margins the
+; window's top is, 8 the link selected or nil, 9 the last thing said, 10
+; whether it was left, 11 whether a frame is owed, 12 whether pages are
+; shown in their styles, 13 the pictures asked for, ((LOCATION . CANVAS)
+; ...), a canvas nil for one that did not load, 14 the pages before this
+; one, ((LOCATION DOCUMENT TOP) ...), 15 its scale.
+(def %loader 0) (def %painter 1) (def %canvas 2) (def %keys 3) (def %loc 4) (def %doc 5)
+(def %layout 6) (def %top 7) (def %selected 8) (def %message 9) (def %quit 10) (def %dirty 11)
+(def %styled 12) (def %pictures 13) (def %back 14) (def %scale 15)
+(def %slots 16)
+
+(def %get (fn (_ w i) (Vector ref i w)))
+(def %put! (fn (_ w i v) (Vector set! i v w)))
+(def %say! (fn (_ w text) (%put! w %message text) (%put! w %dirty #t)))
+
+(def %err-text
+  (fn (_ e)
+    (match ((Err err? e) (e msg))
+           ((str? e) e)
+           (#t (Err code-of e)))))
+
+(def %width (fn (_ w) (first (%get w %canvas))))
+(def %margin (fn (_ w) (* (%get w %scale) %margin-points)))
+(def %line (fn (_ w) (paint-line-height (%get w %painter))))
+; The page's part of the window: all but the status line.
+(def %view (fn (_ w) (- (List ref 1 (%get w %canvas)) (%line w))))
+
+; The picture at DESTINATION on the page: an image's own, else the PNG or
+; GIF found there, loaded once a page.
+(def %picture
+  (fn (_ w destination)
+    (if (eq? (first (%get w %doc)) (lit image)) (rest (%get w %doc))
+      ((fn (_ at)
+         ((fn (_ kept)
+            (if (null? kept)
+              ((fn (_ c) (%put! w %pictures (pair (pair at c) (%get w %pictures))) c)
+               (guard (e ())
+                 ((fn (_ doc) (if (eq? (first doc) (lit image)) (rest doc) ()))
+                  (rest (doc-at at ((%get w %loader) at))))))
+              (rest kept)))
+          (List find (fn (_ e) (str=? (first e) at)) (%get w %pictures))))
+       (doc-resolve (%get w %loc) destination)))))
+
+; The page's blocks: text a code block, an image a paragraph of it, a
+; document its own, without their styles when those are off.
+(def %blocks
+  (fn (_ w)
+    (def doc (%get w %doc))
+    (match ((eq? (first doc) (lit text)) (list (list (lit code-block) "" (rest doc))))
+           ((eq? (first doc) (lit image))
+             (list (list (lit paragraph)
+                     (list (list (lit image) (%get w %loc) () (list (doc-title (%get w %loc) doc)))))))
+           ((%get w %styled) (doc-blocks doc))
+           (#t (doc-unstyled (doc-blocks doc))))))
+
+; How far down the window can go: the page and its margins less the view.
+(def %bottom
+  (fn (_ w)
+    ((fn (_ over) (if (< over 0) 0 over))
+     (- (+ (Layout height (%get w %layout)) (* 2 (%margin w))) (%view w)))))
+
+(def %go! (fn (_ w top) (%put! w %top (match ((< top 0) 0) ((< (%bottom w) top) (%bottom w)) (#t top))) (%put! w %dirty #t)))
+
+(def %lay-out!
+  (fn (_ w)
+    (%put! w %layout (Layout make (%blocks w) (- (%width w) (* 2 (%margin w))) (paint-surface (%get w %painter))))
+    (%go! w (%get w %top))))
+
+; DOC, found at LOC, is the page, TOP down it.
+(def %show!
+  (fn (_ w loc doc top)
+    (%put! w %loc loc)
+    (%put! w %doc doc)
+    (%put! w %pictures ())
+    (%put! w %selected ())
+    (%put! w %top top)
+    (%lay-out! w)
+    (Heap collect)))
+
+; --- moving ---------------------------------------------------------------------
+
+(def %open!
+  (fn (_ w loc keep)
+    ((fn (_ got)
+       (unless (null? got)
+         (do (when (if keep (not (null? (%get w %doc))) #f)
+               (%put! w %back (pair (list (%get w %loc) (%get w %doc) (%get w %top)) (%get w %back))))
+             (%put! w %message ())
+             (%show! w (first got) (rest got) 0))))
+     (guard (e (do (%say! w (Str8 append (%err-text e) ": " loc)) ()))
+       (doc-at loc ((%get w %loader) loc))))))
+
+(def %back!
+  (fn (_ w)
+    (if (null? (%get w %back)) (%say! w "nothing to go back to")
+      ((fn (_ page)
+         (%put! w %back (rest (%get w %back)))
+         (%put! w %message ())
+         (%show! w (first page) (List ref 1 page) (List ref 2 page)))
+       (first (%get w %back))))))
+
+; Link N selected, the window moved the least that shows its first box.
+(def %select!
+  (fn (_ w n)
+    (def box (first (List ref 2 (List ref n (Layout links (%get w %layout))))))
+    (def y (+ (List ref 1 box) (%margin w)))
+    (%put! w %selected n)
+    (match ((< y (%get w %top)) (%go! w y))
+           ((< (+ (%get w %top) (%view w)) (+ y (List ref 3 box))) (%go! w (- (+ y (List ref 3 box)) (%view w))))
+           (#t (%put! w %dirty #t)))))
+
+; The next link, or with BY -1 the one before, round the page's.
+(def %step-link!
+  (fn (_ w by)
+    (def n (List length (Layout links (%get w %layout))))
+    (if (= n 0) (%say! w "no links on this page")
+      (%select! w
+        (if (null? (%get w %selected)) (if (< by 0) (- n 1) 0)
+          ((fn (_ i) (match ((< i 0) (- n 1)) ((= i n) 0) (#t i))) (+ (%get w %selected) by)))))))
+
+(def %follow!
+  (fn (_ w)
+    (if (null? (%get w %selected)) (%say! w "no link selected: Tab selects one")
+      ((fn (_ to)
+         (match ((not (str? to)) (%say! w "a form is not filled in a window"))
+                ((Str8 starts? "#" to) (%say! w "a window does not go to a heading"))
+                (#t (%open! w (doc-resolve (%get w %loc) to) #t))))
+       (first (List ref (%get w %selected) (Layout links (%get w %layout))))))))
+
+(def %styles!
+  (fn (_ w)
+    (%put! w %styled (not (%get w %styled)))
+    (%lay-out! w)
+    (%say! w (if (%get w %styled) "page styles on" "page styles off"))))
+
+; --- events ---------------------------------------------------------------------
+
+; The key a key-down event E is: a named key's name, a letter's or a
+; sign's character as a string, a capital with shift held, or nil.
+(def %key-of
+  (fn (_ w e)
+    (def code (List ref 1 e))
+    ; SDL's left and right shift (SDL_KMOD_SHIFT)
+    (def shift (not (= 0 (int& (List ref 2 e) 3))))
+    ((fn (_ named)
+       (match ((not (null? named)) (first named))
+              ((if (< 96 code) (< code 123) #f) (bytes->str (list (if shift (- code 32) code))))
+              ((if (< 32 code) (< code 127) #f) (bytes->str (list code)))
+              (#t ())))
+     (List find (fn (_ p) (= (rest p) code)) (%get w %keys)))))
+
+(def %is? (fn (_ key what) (if (str? what) (if (str? key) (str=? key what) #f) (eq? key what))))
+(def %any? (fn (_ key whats) (List any? (fn (_ what) (%is? key what)) whats)))
+
+(def %key!
+  (fn (_ w key)
+    (def page (- (%view w) (%line w)))
+    (match
+      ((%any? key (list "j" (lit down))) (%go! w (+ (%get w %top) (%line w))))
+      ((%any? key (list "k" (lit up))) (%go! w (- (%get w %top) (%line w))))
+      ((%any? key (list "f" (lit space))) (%go! w (+ (%get w %top) page)))
+      ((%is? key "b") (%go! w (- (%get w %top) page)))
+      ((%is? key "d") (%go! w (+ (%get w %top) (int/ page 2))))
+      ((%is? key "u") (%go! w (- (%get w %top) (int/ page 2))))
+      ((%is? key "g") (%go! w 0))
+      ((%is? key "G") (%go! w (%bottom w)))
+      ((%is? key (lit tab)) (%step-link! w 1))
+      ((%is? key "p") (%step-link! w -1))
+      ((%any? key (list "l" (lit return) (lit right))) (%follow! w))
+      ((%any? key (list "h" (lit backspace) (lit left))) (%back! w))
+      ((%is? key "r") (%open! w (%get w %loc) #f))
+      ((%is? key "s") (%styles! w))
+      ((%is? key "q") (%put! w %quit #t))
+      (#t ()))))
+
+; A press at X Y of the window: the link there followed.
+(def %press!
+  (fn (_ w x y)
+    (when (< y (%view w))
+      ((fn (_ n) (unless (null? n) (do (%select! w n) (%follow! w))))
+       (Layout link-at (%get w %layout) (- x (%margin w)) (- (+ y (%get w %top)) (%margin w)))))))
+
+; --- what a front asks for ------------------------------------------------------
+
+; A window W by H pixels at SCALE pixels a point, with no page.  LOADER
+; answers a location's document, as (doc-load); KEYS are the front's
+; named keys, ((NAME . CODE) ...).
+(def window-make
+  (fn (_ loader keys width height scale)
+    (def w (Vector make %slots ()))
+    (%put! w %loader loader)
+    (%put! w %keys keys)
+    (%put! w %scale scale)
+    (%put! w %canvas (Canvas make width height))
+    (%put! w %painter (paint-make scale (fn (_ destination) (%picture w destination))))
+    (%put! w %styled #t)
+    (%put! w %top 0)
+    (%put! w %dirty #t)
+    w))
+
+; The page at LOC shown, the one shown kept to go back to; one that does
+; not load is said, and the page stays.
+(def window-open! (fn (_ w loc) (%open! w loc #t) w))
+
+; The window made W by H pixels at SCALE pixels a point: the page laid
+; out again when its width or the scale is another.
+(def window-resize!
+  (fn (_ w width height scale)
+    (def again (if (= width (%width w)) (not (= scale (%get w %scale))) #t))
+    (%put! w %canvas (Canvas make width height))
+    (unless (= scale (%get w %scale))
+      (do (%put! w %scale scale)
+          (%put! w %painter (paint-make scale (fn (_ destination) (%picture w destination))))))
+    (%put! w %dirty #t)
+    (unless (null? (%get w %doc)) (if again (%lay-out! w) (%go! w (%get w %top))))
+    w))
+
+; Event E taken, as (Sdl poll) answers one: a key, a turn of the wheel, a
+; press of the left button, the window closed.
+(def window-event!
+  (fn (_ w e)
+    ; what was said stays until the next key or press
+    (when (if (%any? (first e) (list (lit key-down) (lit mouse-down))) (not (null? (%get w %message))) #f)
+      (%say! w ()))
+    (match
+      ((%any? (first e) (list (lit quit) (lit close))) (%put! w %quit #t))
+      ((null? (%get w %doc)) ())
+      ((eq? (first e) (lit key-down)) (%key! w (%key-of w e)))
+      ; a step away from the user is toward the page's top
+      ((eq? (first e) (lit mouse-wheel)) (%go! w (- (%get w %top) (* (List ref 2 e) %wheel-lines (%line w)))))
+      ((if (eq? (first e) (lit mouse-down)) (eq? (List ref 1 e) (lit left)) #f) (%press! w (List ref 2 e) (List ref 3 e)))
+      (#t ()))
+    w))
+
+(def window-quit? (fn (_ w) (%get w %quit)))
+(def window-dirty? (fn (_ w) (%get w %dirty)))
+(def window-location (fn (_ w) (%get w %loc)))
+(def window-message (fn (_ w) (%get w %message)))
+(def window-top (fn (_ w) (%get w %top)))
+(def window-selected (fn (_ w) (%get w %selected)))
+
+; How far down the page the window is: all of it, or a percentage.
+(def %place
+  (fn (_ w)
+    (if (= (%bottom w) 0) "all"
+      (Str8 append (%number->str (int/ (* 100 (%get w %top)) (%bottom w))) "%"))))
+
+; The window drawn: its canvas, (WIDTH HEIGHT REGION).
+(def window-frame!
+  (fn (_ w)
+    (def c (%get w %canvas))
+    (def p (%get w %painter))
+    (paint-clear! c)
+    (unless (null? (%get w %doc))
+      (paint-draw! p c (%get w %layout) (%margin w) 0 (- (%width w) (* 2 (%margin w))) (%view w)
+                   (- (%get w %top) (%margin w)) (%get w %selected)))
+    (paint-bar! p c 0 (%view w) (%width w)
+                (match ((not (null? (%get w %message))) (%get w %message))
+                       ((null? (%get w %loc)) "")
+                       (#t (%get w %loc)))
+                %bar-style)
+    (unless (null? (%get w %doc))
+      ((fn (_ place)
+         ((fn (_ wide) (paint-bar! p c (- (%width w) wide) (%view w) wide place %bar-style))
+          (+ (paint-bar-width p place %bar-style) (* 2 (paint-bar-width p " " %bar-style)))))
+       (%place w)))
+    (%put! w %dirty #f)
+    c))
+
+; --- the window -----------------------------------------------------------------
+
+(def %ms (fn (_) ((fn (_ t) (+ (* 1000 (first t)) (int/ (rest t) 1000))) (Sys time-of-day))))
+
+; The front's window WIN in its screen's pixels: (WIDTH HEIGHT SCALE), or
+; nil from a front that cannot say.
+(def %fit
+  (fn (_ front win)
+    (guard (e ())
+      ((fn (_ size scale) (list (* scale (first size)) (* scale (List ref 1 size)) scale))
+       (front size win) (front density win)))))
+
+; A front's next event: Web's mouse is in the picture's pixels already.
+(def %poll (fn (_ front win) (if (eq? front Web) (Web poll) (front poll win))))
+
+; The first of LOCS in a window through FRONT, Sdl or Web, until it is
+; left: nil, or what went wrong.  LOADER answers a location's document.
+(def window-run
+  (fn (_ front locs loader)
+    (def win (Vector of (front scaling! (front open "x-browse" %open-width %open-height 1) (lit fit))))
+    (def w (window-make loader (front keys) %open-width %open-height 1))
+    (def checked (Vector of 0))
+    ; the picture made the window's size when that is another
+    (def fit!
+      (fn (_)
+        (Vector set! 0 (%ms) checked)
+        ((fn (_ s)
+           (unless (if (null? s) #t (if (= (first s) (%width w)) (= (List ref 1 s) (List ref 1 (%get w %canvas))) #f))
+             (do (Vector set! 0 (front picture! (Vector ref 0 win) (first s) (List ref 1 s)) win)
+                 (window-resize! w (first s) (List ref 1 s) (List ref 2 s)))))
+         (%fit front (Vector ref 0 win)))))
+    (def events!
+      (fn (self) ((fn (_ e) (unless (null? e) (do (window-event! w e) (self)))) (%poll front (Vector ref 0 win)))))
+    (def failed
+      (guard (e e)
+        (do (fit!)
+            (window-open! w (first locs))
+            ((fn (self)
+               (events!)
+               (when (< %size-ms (- (%ms) (Vector ref 0 checked))) (fit!))
+               (unless (window-quit? w)
+                 (do (if (window-dirty? w)
+                       ; x collects only when asked: after a frame, with nothing waiting
+                       (do (front show! (Vector ref 0 win) (List ref 2 (window-frame! w))) (Heap collect))
+                       (Sys usleep %idle-us))
+                     (self))))))
+            ())))
+    (front close (Vector ref 0 win))
+    failed))
+
+(provide browse/window window-make window-open! window-resize! window-event! window-frame! window-quit?
+  window-dirty? window-location window-message window-top window-selected window-run)

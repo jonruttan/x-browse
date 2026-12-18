@@ -48,3 +48,16 @@ accepts is what usage prints, in short and --long spellings.
 ```
 ---
     ("text" "markdown" "html" "pdf")
+
+### --window, --web and --listen are declared; --listen takes an address, with a port from 1 to 65535 when it names one
+
+```browse
+(import x/sys/opts)
+(def text (Opts usage browse-options))
+(def o (Opts parse browse-options (list "--web" "--listen=0.0.0.0:8000" "a.md")))
+(write (list (List map (fn (_ s) (Str8 includes? s text)) (list "-G,--window" "-W,--web" "-L,--listen"))
+             (Opts on? o "-W") (Opts on? o "-G") (Opts value o "-L")
+             (List map (fn (_ a) (browse-main (list "-W" "-L" a "a.md"))) (list "h:0" "h:65536" "h:x" ":"))))
+```
+---
+    ((#t #t #t) #t #f "0.0.0.0:8000" (2 2 2 2))
