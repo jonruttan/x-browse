@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Scripts</title>
+</head>
+<body>
+  <h1 id="greeting">Loading</h1>
+  <p>See <a id="where" href="nowhere.html">a styled page</a>.</p>
+  <ul id="list"></ul>
+  <p id="gone">This paragraph is taken out.</p>
+  <script type="text/x-lang">
+    (text! "Hello from x-lang" (by-id "greeting"))
+    (attr! "href" "styled.html" (by-id "where"))
+    (def item
+      (fn (_ s)
+        (def li (element "li"))
+        (append! (run s) li)
+        (append! li (by-id "list"))))
+    (item "one")
+    (item "two")
+    (remove! (by-id "gone"))
+    (log "changed the page")
+  </script>
+  <script>document.title = 'not run';</script>
+  <script type="text/x-lang">(first 5)</script>
+  <script type="text/x-lang" src="script.x"></script>
+  <script type="text/x-lang">((fn (again) (again)))</script>
+</body>
+</html>

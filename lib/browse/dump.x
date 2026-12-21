@@ -8,7 +8,8 @@
 ;
 ; As lynx -dump writes one: the document laid out as the browser shows
 ; it, each link's text led by its number in brackets, and after it a
-; list of where the links go, by number.  In another format it is the
+; list of where the links go, by number, and after that what the page's
+; scripts logged, a line each.  In another format it is the
 ; document's blocks, written by the platform's writer for it.  The
 ; document is loaded by (doc-load LOC) unless a loader is given.
 ;
@@ -25,7 +26,7 @@
 (import x/codec/dom)
 (import x/codec/css)
 (import x/core/doors int/ io-write-to-str)
-(import browse/doc doc-resolve doc-load doc-at doc-blocks doc-tree doc-title)
+(import browse/doc doc-resolve doc-load doc-at doc-blocks doc-tree doc-log doc-title)
 
 ; INLINES with each link and image led by "[N]", N counted in BOX.
 (def %mark-inlines
@@ -90,7 +91,11 @@
                      (fn (_ k)
                        (Str8 append (Str8 pad-left 5 #\space (Str8 append (%number->str (+ k 1)) ".")) " "
                                     (doc-resolve loc (first (List ref k links))) "\n"))
-                     (List range 0 (List length links))))))))
+                     (List range 0 (List length links))))))
+             ((fn (_ log)
+                (if (null? log) ""
+                  (Str8 append "\nScript log\n\n" (Str8 join "" (List map (fn (_ l) (Str8 append "   " l "\n")) log)))))
+              (doc-log doc))))
          (Page markdown (%mark-blocks (doc-blocks doc) (Vector of 0)) width)))
       (#t (Str8 join "" (List map (fn (_ l) (Str8 append l "\n")) (%lines (Page text (rest doc) width))))))))
 

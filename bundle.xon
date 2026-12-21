@@ -9,7 +9,9 @@
 ; v0.67.0 is the floor: x/tui/screen marks its closures for a compiled
 ; image, and they compile at their first call after a load, not at boot.
 ; v0.70.0 has x/codec/css and x/codec/dom, a page's styles and its tree.
-(requires-release "v0.71.0")
+; v0.72.0 has x/type/bounded-base, which a page's scripts run in, and lays
+; out a changed tree (Css blocks).
+(requires-release "v0.72.0")
 
 ; The sides' title bars are its widgets.
 (requires-bundle "tui" "v0.2.0" "jonruttan/x-lib-tui")
