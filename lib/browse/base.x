@@ -8,7 +8,7 @@
 
 (provide browse/base browse-version browse-main browse-options browse-dump browse-tree browse-html browse-write
   doc-scheme? doc-web? doc-fragment doc-resolve doc-slug doc-load doc-piped doc-html doc-at doc-blocks doc-tree
-  doc-unstyled doc-title doc-query
+  doc-log doc-unstyled doc-title doc-query
   browse-make browse-open! browse-refresh! browse-key! browse-resize! browse-draw! browse-quit? browse-tabs
   browse-location browse-message browse-pictures browse-picture-column browse-bookmarks! browse-root!
   paint-make paint-surface paint-draw! paint-clear! paint-line-height paint-bar! paint-bar-width
@@ -16,7 +16,7 @@
   window-location window-message window-top window-selected window-run)
 
 (import browse/doc doc-scheme? doc-web? doc-fragment doc-resolve doc-slug doc-load doc-piped doc-html doc-at doc-blocks
-  doc-tree doc-unstyled doc-title doc-query)
+  doc-tree doc-log doc-unstyled doc-title doc-query)
 (import browse/dump browse-dump browse-tree browse-html browse-write)
 (import browse/browser browse-make browse-open! browse-refresh! browse-key! browse-resize! browse-draw! browse-quit?
   browse-tabs browse-location browse-message browse-pictures browse-picture-column browse-bookmarks! browse-root!)

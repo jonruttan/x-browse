@@ -6,8 +6,8 @@ A terminal browser written in
 [x-lang](https://github.com/jonruttan/x-lang), in the vein of lynx, links
 and w3m, loaded as a lang.  It browses Markdown and HTML: headings, bold,
 italic, code, quotes, lists, links and forms drawn with the terminal's
-attributes and the page's own styles, in tabs, and PNG and GIF images in half-block characters.  It runs no
-scripts and keeps no cookies.
+attributes and the page's own styles, in tabs, and PNG and GIF images in half-block characters.  It runs a
+page's x-lang scripts, and no other kind, and keeps no cookies.
 
     x -l browse -- [LOCATION ...]
     x -l browse -- -d [-w N] LOCATION
@@ -223,6 +223,40 @@ of the 256-colour palette.
 https is x-lang's own TLS 1.3, written in x.  The server's certificate is
 checked against Mozilla's roots for the host.  Neither has had an
 independent review.
+
+## Scripts
+
+A page's `<script type="text/x-lang">` elements run once it is read, in
+document order, its own text or the text at its `src`; a script of any
+other type, JavaScript among them, is not run.  The page is drawn as its
+scripts leave it.  They share a bounded base of the page's own
+(x-lang's `x/type/bounded-base`): no files, processes or network, and
+3,000 calls of the functions they make.  A script reaches the page
+through these words, each taking what x-lang's `x/codec/dom` word of the
+same name takes:
+
+| Word                       | What                                         |
+|----------------------------|----------------------------------------------|
+| `document`                 | the page's document node                     |
+| `(by-id ID)`               | the element whose id is ID, or nil           |
+| `(by-tag NAME)`            | the elements named NAME, in document order   |
+| `(text NODE)`              | the text in NODE                             |
+| `(attr NAME NODE)`         | NODE's attribute NAME, or nil                |
+| `(children NODE)`          | NODE's children                              |
+| `(parent NODE)`            | NODE's parent, or nil                        |
+| `(element NAME)`           | a new element, in no tree                    |
+| `(run TEXT)`               | a new run of text, in no tree                |
+| `(text! TEXT NODE)`        | NODE's text made TEXT                        |
+| `(attr! NAME VALUE NODE)`  | an attribute set, or taken away by nil       |
+| `(append! CHILD NODE)`     | CHILD made NODE's last child                 |
+| `(remove! NODE)`           | NODE taken out of its tree                   |
+| `(log TEXT)`               | TEXT added to the page's log                 |
+
+A node or a string a script holds is not a function: calling one raises.
+A script that raises stops there, and the next one runs; its message is
+in the log as `script N: MESSAGE`.  `--dump` writes the log after the
+references.  Scripts need x-lang's assembler lane; where the engine has
+none, the page is drawn without them.
 
 ## Install
 

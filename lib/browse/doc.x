@@ -14,8 +14,8 @@
 ; GitHub gives it.
 ;
 ; A document is (KIND . CONTENT): markdown with its blocks, pdf with its
-; title (or nil) and then its blocks, html with (TITLE . TREE) and then
-; its blocks, image with its width, height and
+; title (or nil) and then its blocks, html with (TITLE TREE . LOG) and
+; then its blocks, image with its width, height and
 ; RGBA pixels as (Png decode) or (Gif decode) answers them, or text with
 ; its string.  Bytes that start with PNG's or GIF's signature are an
 ; image, and bytes that start %PDF- a PDF, read into the headings and
@@ -37,7 +37,9 @@
 ; not load is left out.  What the styles hide is not in the blocks, and
 ; text in another colour, weight, slant or decoration is in a (styled
 ; STYLE INLINES); (doc-unstyled BLOCKS) takes those out.  (doc-tree DOC)
-; is the page's element tree, each element with its style.  A form sent by POST loads
+; is the page's element tree, each element with its style.  The page's
+; x-lang scripts run before it is laid out (browse/script), and what they
+; change is what is drawn; (doc-log DOC) is what they logged.  A form sent by POST loads
 ; its action with the method and the body, (doc-load LOC post BODY), the
 ; body a query (doc-query) answers, application/x-www-form-urlencoded, or
 ; for a form whose encoding is multipart, (RUN . CONTENT-TYPE) as
@@ -60,6 +62,7 @@
 (import x/codec/base64)
 (import x/type/path)
 (import browse/help browse-help)
+(import browse/script script-run)
 
 ; --- locations ---------------------------------------------------------------
 
@@ -216,13 +219,24 @@
         ((eq? (File type path) (lit file)) (File read-all path))
         (#t ())))))
 
-; The HTML page TEXT found at AT, (html (TITLE . TREE) . BLOCKS): its
-; blocks in its styles (Css page), the sheets it links fetched against
-; AT, and its element tree, styled.
+; The HTML page TEXT found at AT, (html (TITLE TREE . LOG) . BLOCKS): its
+; element tree, styled, once its x-lang scripts have run (browse/script),
+; their sources and the sheets it links read against AT; the scripts'
+; log; and the tree's blocks in its styles (Css page), laid out again
+; when a script ran.  A sheet is fetched once.
 (def doc-html
   (fn (_ at text)
-    ((fn (_ page) (pair (lit html) (pair (pair (Html title text) (first page)) (rest page))))
-     (Css page text (fn (_ href) (%sheet (doc-resolve at href)))))))
+    (def got ())
+    (def text-at (fn (_ href) (%sheet (doc-resolve at href))))
+    (def fetch
+      (fn (_ href)
+        ((fn (_ hit) (if (null? hit) ((fn (_ t) (set! got (pair (pair href t) got)) t) (text-at href)) (rest hit)))
+         (List find (fn (_ p) (str=? (first p) href)) got))))
+    (def page (Css page text fetch))
+    (def ran (script-run (first page) text-at))
+    (pair (lit html)
+          (pair (pair (Html title text) (pair (first page) (rest ran)))
+                (if (first ran) (Css blocks (first page) fetch) (rest page))))))
 
 ; TEXT, N bytes of it, found at AT, as the document FORMAT names: Markdown
 ; its blocks, a PDF its title and blocks, as (Document read) reads them,
@@ -463,7 +477,12 @@
 ; An HTML page's element tree (x/codec/dom), each element with its style
 ; (Css computed); nil for any other document.
 (def doc-tree
-  (fn (_ doc) (if (eq? (first doc) (lit html)) (rest (first (rest doc))) ())))
+  (fn (_ doc) (if (eq? (first doc) (lit html)) (first (rest (first (rest doc)))) ())))
+
+; What an HTML page's scripts logged, oldest first, a script that raised
+; as "script N: MESSAGE"; nil for any other document.
+(def doc-log
+  (fn (_ doc) (if (eq? (first doc) (lit html)) (rest (rest (first (rest doc)))) ())))
 
 ; A document's title: an HTML page's <title> or a PDF's, else its first heading's
 ; text, else the last part of LOC.
@@ -483,4 +502,4 @@
          (first (doc-fragment loc))))
       (#t (doc-inline-text (List ref 2 h))))))
 
-(provide browse/doc doc-scheme? doc-web? doc-fragment doc-resolve doc-slug doc-load doc-piped doc-html doc-at doc-blocks doc-tree doc-unstyled doc-title doc-inline-text doc-query doc-multipart)
+(provide browse/doc doc-scheme? doc-web? doc-fragment doc-resolve doc-slug doc-load doc-piped doc-html doc-at doc-blocks doc-tree doc-log doc-unstyled doc-title doc-inline-text doc-query doc-multipart)
