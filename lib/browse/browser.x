@@ -357,7 +357,8 @@
        opts))))
 
 ; What the form numbered FORM sends from BLOCKS: its named fields in
-; order, a checkbox or radio button only when on, a submit button only the
+; order, a checkbox or radio button only when on, a type=button never, a
+; submit button only the
 ; one pressed, field PRESSED.  Each is (NAME . VALUE), but a file field is
 ; (NAME PATH) when the form is MULTIPART, its file sent whole, and else
 ; (NAME . FILE), the file's name alone, as a browser sends it.
@@ -369,7 +370,8 @@
       (fn (_ j y)
         (when (if (null? (%f-name y)) #f (eq? (%f-form-index y) form))
           ((fn (_ t)
-             (match ((eq? t (lit submit)) (when (= j pressed) (add! (pair (%f-name y) (%f-value y)))))
+             (match ((eq? t (lit button)) ())
+                    ((eq? t (lit submit)) (when (= j pressed) (add! (pair (%f-name y) (%f-value y)))))
                     ((match ((eq? t (lit checkbox)) #t) (#t (eq? t (lit radio))))
                       (when (%f-on y) (add! (pair (%f-name y) (%f-value y)))))
                     ((eq? t (lit file))
@@ -479,6 +481,7 @@
         (%edit-fields! b (fn (_ j y) (match ((= j k) (%f-with-on y #t)) ((%same-group? x y) (%f-with-on y #f)) (#t y)))))
       ((eq? t (lit select)) (%edit-fields! b (fn (_ j y) (if (= j k) (%f-with-value y (%next-option y)) y))))
       ((eq? t (lit submit)) (%submit! b x where heard))
+      ((eq? t (lit button)) (when (eq? heard (lit unheard)) (%say! b "no script hears this button")))
       (#t (%put! b 5 (pair (lit field) (%f-value x)))))))
 
 ; What the status line says of the selected field X: what it is and its
@@ -492,6 +495,7 @@
         (if (null? (%f-form x))
           (if (doc-hears? (Vector ref 1 (%state b)) "click" (%pressed b)) "button" "a button in no form")
           (Str8 append (if (eq? (List ref 2 (%f-form x)) (lit post)) "POST " "") (%form-target b x (%field-ordinal b)))))
+      ((eq? t (lit button)) (Str8 append "button" named))
       ((eq? t (lit checkbox)) (Str8 append "checkbox" named))
       ((eq? t (lit radio)) (Str8 append "radio button" named))
       ((eq? t (lit select)) (Str8 append "select" named))

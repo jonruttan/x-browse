@@ -114,3 +114,22 @@ element in it, is pressed (`click`) or a form's button sends it
 ```
 ---
     (("p.html" 0 "button") ("p.html" 1 "link") ("p.html" 2 "form") ("p.html" 0 "button"))
+
+## a button that sends no form
+
+### a type=button says that no script hears it, on Enter in the terminal and in a window, and its name is not sent with the form it is in
+
+```browse
+(def form (list 0 "g.md" 'get 'urlencoded))
+(def doc (pair 'markdown (list (list 'paragraph (list (list 'field 'button "no" "Do" #f () form) " " (list 'field 'submit "go" "Go" #f () form))))))
+(def site (list (pair "p.md" doc) (pair "g.md" "# G")))
+(def b (spec-browse 6 40 site "p.md" (list 'complete)))
+(def w (window-open! (window-make (spec-site site) (list (pair 'tab 9) (pair 'return 13)) 300 200 1) "p.md"))
+(def key (fn (_ code) (window-event! w (list 'key-down code 0 #f))))
+(write (list (Str8 starts? "button \"no\"" (List ref 5 (spec-screen b 6 40)))
+             (do (browse-key! b 'enter) (list (browse-location b) (browse-message b)))
+             (do (browse-key! b 'complete) (browse-key! b 'enter) (browse-location b))
+             (do (key 9) (key 13) (window-message w))))
+```
+---
+    (#t ("p.md" "no script hears this button") "g.md?go=Go" "no script hears this button")
