@@ -108,7 +108,7 @@ printf 'plain *text*' | x -l browse -- -d - -> plain *text*
 | images are PNG or GIF, in half blocks       | JPEG and more, in pixels      |
 | a GIF shows its first image                 | it moves                      |
 | no cookies are kept                         | kept                          |
-| x-lang scripts run, once, as the page loads | JavaScript, and on events     |
+| x-lang scripts run, and hear two events     | JavaScript runs, and many     |
 | styles colour, weight and hide text         | and size and place it         |
 
 ## More

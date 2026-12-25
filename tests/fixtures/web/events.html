@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Events</title>
+</head>
+<body>
+  <h1>Pressed <span id="count">0</span> times</h1>
+  <p><button id="more">More</button></p>
+  <p><a id="stay" href="styled.html">a link that stays here</a>, <a href="styled.html">one that goes</a></p>
+  <form id="ask" action="styled.html">
+    <p>Name <input id="name" name="name"> <input type="submit" value="Send"></p>
+  </form>
+  <p id="said"></p>
+  <script type="text/x-lang">
+    (def digits (lit ("0" "1" "2" "3" "4" "5" "6" "7" "8" "9")))
+    (def nth (fn (self l n) (match ((eq? n 0) (first l)) (#t (self (rest l) (- n 1))))))
+    (def presses 0)
+    (on "click" (by-id "more")
+      (fn (_ pressed)
+        (set! presses (% (+ presses 1) 10))
+        (text! (nth digits presses) (by-id "count"))))
+    (on "click" (by-id "stay")
+      (fn (_ pressed)
+        (text! "The link was pressed." (by-id "said"))
+        #f))
+    (def refuse (fn (_) (text! "A name is wanted." (by-id "said")) #f))
+    (on "submit" (by-id "ask")
+      (fn (_ pressed)
+        (match ((eq? (attr "value" (by-id "name")) ()) (refuse))
+               (#t #t))))
+  </script>
+</body>
+</html>

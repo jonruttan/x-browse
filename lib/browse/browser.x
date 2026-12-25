@@ -65,7 +65,8 @@
 (import x/tui/panes)
 (import tui/tile Tile)
 (import tui/bar Bar)
-(import browse/doc doc-resolve doc-fragment doc-slug doc-load doc-at doc-blocks doc-unstyled doc-title doc-query doc-multipart)
+(import browse/doc doc-resolve doc-fragment doc-slug doc-load doc-at doc-blocks doc-unstyled doc-title doc-query doc-multipart
+  doc-map-fields doc-field-index doc-entry-of doc-node doc-form doc-hears? doc-event doc-log)
 (import browse/side side-left side-right side-backlinks side-linking)
 
 ; A browser is a vector: 0 the tabs, 1 each tab's state in the tabs'
@@ -312,43 +313,6 @@
   (fn (_ f on) (list (lit field) (%f-type f) (%f-name f) (%f-value f) on (%f-options f) (%f-form f))))
 (def %f-form-index (fn (_ f) (if (null? (%f-form f)) () (first (%f-form f)))))
 
-; BLOCKS with every field replaced by (F K FIELD), K the field's number
-; among the document's fields in order: the order the page files them in
-; with the links, so a selected entry's field is found by counting.
-(def %map-fields
-  (fn (_ blocks f)
-    (def k (Vector of 0))
-    (def inlines
-      (fn (self xs)
-        (List map
-          (fn (_ x)
-            (match
-              ((str? x) x)
-              ((eq? (first x) (lit field))
-                ((fn (_ n) (Vector set! 0 (+ n 1) k) (f n x)) (Vector ref 0 k)))
-              ((eq? (first x) (lit link)) (list (lit link) (List ref 1 x) (List ref 2 x) (self (List ref 3 x))))
-              ((eq? (first x) (lit styled)) (list (lit styled) (List ref 1 x) (self (List ref 2 x))))
-              ((match ((eq? (first x) (lit emph)) #t) ((eq? (first x) (lit strong)) #t) (#t #f))
-                (list (first x) (self (List ref 1 x))))
-              (#t x)))
-          xs)))
-    ((fn (self bs)
-       (List map
-         (fn (_ b)
-           (match
-             ((eq? (first b) (lit heading)) (list (lit heading) (List ref 1 b) (inlines (List ref 2 b))))
-             ((eq? (first b) (lit paragraph)) (list (lit paragraph) (inlines (List ref 1 b))))
-             ((eq? (first b) (lit block-quote)) (list (lit block-quote) (self (List ref 1 b))))
-             ((eq? (first b) (lit list))
-               (list (lit list) (List ref 1 b) (List ref 2 b) (List ref 3 b)
-                     (List map (fn (_ item) (self item)) (List ref 4 b))))
-             ((eq? (first b) (lit table))
-               (list (lit table) (List ref 1 b) (List ref 2 b)
-                     (List map (fn (_ row) (List map (fn (_ cell) (inlines cell)) row)) (List ref 3 b))))
-             (#t b)))
-         bs))
-     blocks)))
-
 ; DOC with BLOCKS in place of its own.
 (def %with-blocks
   (fn (_ doc blocks)
@@ -356,11 +320,10 @@
       (pair (first doc) (pair (first (rest doc)) blocks))
       (pair (lit markdown) blocks))))
 
-; The selected entry's number among the page's fields.
+; The selected field's number among the document's fields, the hidden ones
+; counted: the page files no entry for one of those.
 (def %field-ordinal
-  (fn (_ b)
-    (def w (%window b))
-    (List count-if (fn (_ l) (not (str? (first l)))) (List take (Window selected w) (Page links (Window page w))))))
+  (fn (_ b) (doc-field-index (Vector ref 1 (%state b)) (first (Window link (%window b))))))
 
 ; The current tab's document with its fields mapped through F, shown
 ; again where it was, the selection kept.
@@ -368,7 +331,7 @@
   (fn (_ b f)
     (def s (%state b))
     (def w (%window b))
-    (def doc (%with-blocks (Vector ref 1 s) (%map-fields (doc-blocks (Vector ref 1 s)) f)))
+    (def doc (%with-blocks (Vector ref 1 s) (doc-map-fields (doc-blocks (Vector ref 1 s)) f)))
     (Vector set! 1 doc s)
     (%show! b w (Vector ref 0 s) doc (Window top w) (Window selected w))))
 
@@ -402,7 +365,7 @@
   (fn (_ blocks form pressed multipart)
     (def out (Vector of ()))
     (def add! (fn (_ p) (Vector set! 0 (pair p (Vector ref 0 out)) out)))
-    (%map-fields blocks
+    (doc-map-fields blocks
       (fn (_ j y)
         (when (if (null? (%f-name y)) #f (eq? (%f-form-index y) form))
           ((fn (_ t)
@@ -450,18 +413,64 @@
       (guard (e (do (%say! b (%err-text e)) ()))
         (doc-multipart params)))))
 
-(def %submit!
+; The form of the submit button X, field K, sent.
+(def %send!
   (fn (_ b x k where)
     (def form (%f-form x))
-    (match ((null? form) (%say! b "a button in no form"))
-           ((eq? (List ref 2 form) (lit post))
+    (match ((eq? (List ref 2 form) (lit post))
              ((fn (_ body) (unless (null? body) (browse-open! b (%form-target b x k) where (lit post) body)))
               (%form-body b x k)))
            (#t (browse-open! b (%form-target b x k) where)))))
 
-; Enter on the selected field X.
+; --- events ------------------------------------------------------------------
+
+; The element of the selected entry, nil when no script ran.
+(def %pressed
+  (fn (_ b)
+    (def l (Window link (%window b)))
+    (if (null? l) () (doc-node (Vector ref 1 (%state b)) (first l)))))
+
+; The event TYPE at the element ND of the current document, when a script
+; hears it: the page shown as the script leaves it, where it was, the
+; selected element still selected if it is there, and the last thing
+; logged said.  Answers unheard when no script hears it, stopped when one
+; answered #f, else allowed.
+(def %event!
+  (fn (_ b type nd)
+    (def s (%state b))
+    (def doc (Vector ref 1 s))
+    (if (not (doc-hears? doc type nd)) (lit unheard)
+      (do
+        (def w (%window b))
+        (def kept (%pressed b))
+        ; the log is the page's, so it is counted before
+        (def before (List length (doc-log doc)))
+        (def got (doc-event doc type nd))
+        (def after (rest got))
+        (def logged (List drop before (doc-log after)))
+        (Vector set! 1 after s)
+        (%show! b w (Vector ref 0 s) after (Window top w) ())
+        (Window select w (doc-entry-of after kept (Page links (Window page w))) (%body-rows b))
+        (unless (null? logged) (%say! b (List last logged)))
+        (if (first got) (lit allowed) (lit stopped))))))
+
+; What the browser does with the selected entry, HEARD what came of its
+; click: a form's button sends its form once the form's own event is not
+; stopped, read again from the page as that left it; one no longer there
+; sends nothing.
+(def %submit!
+  (fn (_ b x where heard)
+    (def form (%f-form x))
+    (if (null? form) (when (eq? heard (lit unheard)) (%say! b "a button in no form"))
+      (unless (eq? (%event! b "submit" (doc-form (Vector ref 1 (%state b)) form)) (lit stopped))
+        ((fn (_ l)
+           (when (if (null? l) #f (if (str? (first l)) #f (not (null? (%f-form (first l))))))
+             (%send! b (first l) (%field-ordinal b) where)))
+         (Window link (%window b)))))))
+
+; Enter on the selected field X, HEARD what came of its click.
 (def %act-field!
-  (fn (_ b x where)
+  (fn (_ b x where heard)
     (def k (%field-ordinal b))
     (def t (%f-type x))
     (match
@@ -469,7 +478,7 @@
       ((eq? t (lit radio))
         (%edit-fields! b (fn (_ j y) (match ((= j k) (%f-with-on y #t)) ((%same-group? x y) (%f-with-on y #f)) (#t y)))))
       ((eq? t (lit select)) (%edit-fields! b (fn (_ j y) (if (= j k) (%f-with-value y (%next-option y)) y))))
-      ((eq? t (lit submit)) (%submit! b x k where))
+      ((eq? t (lit submit)) (%submit! b x where heard))
       (#t (%put! b 5 (pair (lit field) (%f-value x)))))))
 
 ; What the status line says of the selected field X: what it is and its
@@ -480,7 +489,8 @@
     (def named (if (null? (%f-name x)) "" (Str8 append " \"" (%f-name x) "\"")))
     (match
       ((eq? t (lit submit))
-        (if (null? (%f-form x)) "a button in no form"
+        (if (null? (%f-form x))
+          (if (doc-hears? (Vector ref 1 (%state b)) "click" (%pressed b)) "button" "a button in no form")
           (Str8 append (if (eq? (List ref 2 (%f-form x)) (lit post)) "POST " "") (%form-target b x (%field-ordinal b)))))
       ((eq? t (lit checkbox)) (Str8 append "checkbox" named))
       ((eq? t (lit radio)) (Str8 append "radio button" named))
@@ -499,12 +509,28 @@
            ((str? (first l)) (doc-resolve (Vector ref 0 (%state b)) (first l)))
            (#t (%describe b (first l))))))
 
+; Whether Enter changes the field X in place.
+(def %changes? (fn (_ x) (if (str? x) #f (List includes? (%f-type x) (list (lit checkbox) (lit radio) (lit select))))))
+
+; Enter on the selected entry: its click, then what the browser does,
+; unless a script stopped it.  A box or a select changes first, so the
+; click finds it changed, and it stays changed.
 (def %follow!
   (fn (_ b where)
     (def l (Window link (%window b)))
     (match
       ((null? l) (%say! b "no link selected"))
-      ((not (str? (first l))) (%act-field! b (first l) where))
+      ((%changes? (first l)) (do (%act-field! b (first l) where (lit unheard)) (%event! b "click" (%pressed b))))
+      (#t ((fn (_ heard) (unless (eq? heard (lit stopped)) (%go! b where heard))) (%event! b "click" (%pressed b)))))))
+
+; Where the selected entry goes, once clicked; nothing when a script took
+; it off the page.
+(def %go!
+  (fn (_ b where heard)
+    (def l (Window link (%window b)))
+    (match
+      ((null? l) ())
+      ((not (str? (first l))) (%act-field! b (first l) where heard))
       ((if (eq? where (lit here)) (Str8 starts? "#" (first l)) #f)
         (%go-fragment! b (%window b) (first l)))
       (#t (browse-open! b (doc-resolve (Vector ref 0 (%state b)) (first l)) where)))))

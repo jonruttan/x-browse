@@ -13,6 +13,7 @@
 (import x/codec/markdown)
 (import x/tui/screen)
 (import x/codec/layout)
+(import x/codec/dom)
 (import gfx/canvas)
 
 ; A loader over SITE, ((LOCATION . TEXT) ...), a location ending .html
