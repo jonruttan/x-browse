@@ -13,8 +13,9 @@
 ; out a changed tree (Css blocks).
 (requires-release "v0.72.0")
 
-; The sides' title bars are its widgets.
-(requires-bundle "tui" "v0.2.0" "jonruttan/x-lib-tui")
+; The sides' title bars are its widgets; tui requires editor.
+(requires-bundle "tui" "v0.3.0" "jonruttan/x-lib-tui")
+(requires-bundle "editor" "v0.3.0" "jonruttan/x-lib-editor")
 
 ; The window's text and pictures are drawn with its Canvas and Face.
 (requires-bundle "gfx" "v0.3.0" "jonruttan/x-lib-gfx")
