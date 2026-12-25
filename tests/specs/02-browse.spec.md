@@ -156,6 +156,16 @@ time: the tab bar, the window, and the status line.
 ---
     "found.md?q=d"
 
+### a hidden field is sent and is not an entry: the box after it changes, and the button pressed is sent
+
+```browse
+(def b (spec-browse 6 40 (list (pair "f.html" "<form action=g.md><input type=hidden name=h value=1><input type=checkbox name=c> <input type=submit name=go></form>") (pair "g.md" "# G"))
+                    "f.html" (list 'complete 'enter 'complete 'enter)))
+(write (browse-location b))
+```
+---
+    "g.md?h=1&c=on&go=Submit"
+
 ### a radio button turns the others of its group off; a form sent by POST goes through the loader with its body
 
 ```browse

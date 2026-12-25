@@ -15,8 +15,9 @@
 ; The keys are the terminal's for moving, for links, for going back, for
 ; loading again and for the styles: j k, Space f b, d u, g G, Tab p, Enter
 ; l, h Backspace, r, s, q, and the arrows.  The wheel scrolls, and a click
-; on a link follows it.  A form's fields are drawn and not filled in, and
-; a link to a heading does not move to it.
+; on a link or a button is Enter on it: the page's scripts hear it
+; (browse/script), then a link is followed.  A form's fields are drawn and
+; not filled in, and a link to a heading does not move to it.
 ;
 ; (window-run FRONT ...) is the window itself, through Sdl or Web
 ; (x/sys/sdl, x/sys/web): the picture is kept the window's own size in its
@@ -33,7 +34,8 @@
 (import x/tui/style)
 (import x/core/doors int/ int&)
 (import gfx/canvas)
-(import browse/doc doc-resolve doc-load doc-at doc-blocks doc-unstyled doc-title)
+(import browse/doc doc-resolve doc-load doc-at doc-blocks doc-unstyled doc-title doc-log
+  doc-node doc-entry-of doc-form doc-hears? doc-event)
 (import browse/paint paint-make paint-surface paint-draw! paint-clear! paint-line-height paint-bar! paint-bar-width)
 
 ; A page's margin in points: the body's in a browser's own sheet (HTML,
@@ -181,14 +183,54 @@
         (if (null? (%get w %selected)) (if (< by 0) (- n 1) 0)
           ((fn (_ i) (match ((< i 0) (- n 1)) ((= i n) 0) (#t i))) (+ (%get w %selected) by)))))))
 
+; The selected entry, (DESTINATION TITLE BOXES), or nil.
+(def %entry
+  (fn (_ w) (if (null? (%get w %selected)) () (List ref (%get w %selected) (Layout links (%get w %layout))))))
+
+; The event TYPE at the element ND of the page, when a script hears it:
+; the page laid out as the script leaves it, where it was, the selected
+; element still selected if it is there, and the last thing logged said.
+; Answers unheard when no script hears it, stopped when one answered #f,
+; else allowed.
+(def %event!
+  (fn (_ w type nd)
+    (def doc (%get w %doc))
+    (if (not (doc-hears? doc type nd)) (lit unheard)
+      (do
+        (def kept (if (null? (%entry w)) () (doc-node doc (first (%entry w)))))
+        ; the log is the page's, so it is counted before
+        (def before (List length (doc-log doc)))
+        (def got (doc-event doc type nd))
+        (def logged (List drop before (doc-log (rest got))))
+        (%put! w %doc (rest got))
+        (%put! w %selected ())
+        (%lay-out! w)
+        (%put! w %selected (doc-entry-of (rest got) kept (Layout links (%get w %layout))))
+        (unless (null? logged) (%say! w (List last logged)))
+        (if (first got) (lit allowed) (lit stopped))))))
+
+; The field X pressed, HEARD what came of its click: a form's button is
+; the form's event, and no more, for a window sends no form.
+(def %field!
+  (fn (_ w x heard)
+    (def form (if (eq? (List ref 1 x) (lit submit)) (List ref 6 x) ()))
+    (if (null? form) (when (eq? heard (lit unheard)) (%say! w "a form is not filled in a window"))
+      (unless (eq? (%event! w "submit" (doc-form (%get w %doc) form)) (lit stopped))
+        (%say! w "a form is not filled in a window")))))
+
+; The selected entry pressed: its click, then what the window does, unless
+; a script stopped it or took the entry off the page.
 (def %follow!
   (fn (_ w)
-    (if (null? (%get w %selected)) (%say! w "no link selected: Tab selects one")
-      ((fn (_ to)
-         (match ((not (str? to)) (%say! w "a form is not filled in a window"))
+    (if (null? (%entry w)) (%say! w "no link selected: Tab selects one")
+      ((fn (_ heard)
+         (def to (if (null? (%entry w)) () (first (%entry w))))
+         (match ((eq? heard (lit stopped)) ())
+                ((null? to) ())
+                ((not (str? to)) (%field! w to heard))
                 ((Str8 starts? "#" to) (%say! w "a window does not go to a heading"))
                 (#t (%open! w (doc-resolve (%get w %loc) to) #t))))
-       (first (List ref (%get w %selected) (Layout links (%get w %layout))))))))
+       (%event! w "click" (doc-node (%get w %doc) (first (%entry w))))))))
 
 (def %styles!
   (fn (_ w)

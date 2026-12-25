@@ -250,6 +250,7 @@ same name takes:
 | `(attr! NAME VALUE NODE)`  | an attribute set, or taken away by nil       |
 | `(append! CHILD NODE)`     | CHILD made NODE's last child                 |
 | `(remove! NODE)`           | NODE taken out of its tree                   |
+| `(on TYPE NODE FN)`        | FN called when NODE has an event             |
 | `(log TEXT)`               | TEXT added to the page's log                 |
 
 A node or a string a script holds is not a function: calling one raises.
@@ -257,6 +258,27 @@ A script that raises stops there, and the next one runs; its message is
 in the log as `script N: MESSAGE`.  `--dump` writes the log after the
 references.  Scripts need x-lang's assembler lane; where the engine has
 none, the page is drawn without them.
+
+`(on TYPE NODE FN)` hears two events: `"click"`, Enter or a press on a
+link, a button or a field, and `"submit"`, a form's button sending it.
+FN is called with the element the event happened to, when that is NODE or
+is in it, and may use another 3,000 calls; the page is then drawn as FN
+leaves it, and the last thing logged is on the status line:
+
+```html
+<button id="b">Press</button> <span id="s"></span>
+<script type="text/x-lang">
+  (on "click" (by-id "b") (fn (_ pressed) (text! "pressed" (by-id "s"))))
+</script>
+```
+
+An FN that answers `#f` stops what comes next, the link followed or the
+form sent.  A box or a select changes before its click and stays changed.
+What is typed in a field is its `value` attribute, nil when it is empty; a
+text area's is its text, a box's `checked`, an option's `selected`, and a
+file's path is not there.  Only what Tab selects is pressed, so a click on
+other text is not heard, and `<button type="button">` is not drawn: leave the
+type out.  A window sends no form, though its scripts hear the event.
 
 ## Install
 
