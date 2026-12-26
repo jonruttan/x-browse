@@ -209,12 +209,15 @@
         (unless (null? logged) (%say! w (List last logged)))
         (if (first got) (lit allowed) (lit stopped))))))
 
-; The field X pressed, HEARD what came of its click: a form's button is
+; The field X pressed, HEARD what came of its click: a type=button is no
+; more than that, and a form's button is
 ; the form's event, and no more, for a window sends no form.
 (def %field!
   (fn (_ w x heard)
     (def form (if (eq? (List ref 1 x) (lit submit)) (List ref 6 x) ()))
-    (if (null? form) (when (eq? heard (lit unheard)) (%say! w "a form is not filled in a window"))
+    (if (null? form)
+      (when (eq? heard (lit unheard))
+        (%say! w (if (eq? (List ref 1 x) (lit button)) "no script hears this button" "a form is not filled in a window")))
       (unless (eq? (%event! w "submit" (doc-form (%get w %doc) form)) (lit stopped))
         (%say! w "a form is not filled in a window")))))
 
