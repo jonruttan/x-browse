@@ -51,7 +51,8 @@
 (def %open-width 800)
 (def %open-height 600)
 
-; How often the window's size is asked again, in milliseconds, and how
+; How often the window's size is asked again and what waiting has made is
+; collected, in milliseconds, and how
 ; long the window sleeps with nothing to do, in microseconds: x-chess's
 ; window's, which this one's loop follows.
 (def %size-ms 1000)
@@ -414,10 +415,11 @@
             (window-open! w (first locs))
             ((fn (self)
                (events!)
-               (when (< %size-ms (- (%ms) (Vector ref 0 checked))) (fit!))
+               ; x collects only when asked, and each wait makes some thousands of objects
+               (when (< %size-ms (- (%ms) (Vector ref 0 checked))) (do (fit!) (Heap collect)))
                (unless (window-quit? w)
                  (do (if (window-dirty? w)
-                       ; x collects only when asked: after a frame, with nothing waiting
+                       ; and after a frame, with nothing waiting
                        (do (front show! (Vector ref 0 win) (List ref 2 (window-frame! w))) (Heap collect))
                        (Sys usleep %idle-us))
                      (self))))))

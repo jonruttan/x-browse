@@ -277,7 +277,8 @@ form sent.  A box or a select changes before its click and stays changed.
 What is typed in a field is its `value` attribute, nil when it is empty; a
 text area's is its text, a box's `checked`, an option's `selected`, and a
 file's path is not there.  Only what Tab selects is pressed, so a click on
-other text is not heard.  x-lang v0.72.0 does not draw a
+other text is not heard.  On x-lang v0.72.0 a page's scripts run only when
+x-browse boots from source, `x --no-image -l browse`, and it does not draw a
 `<button type="button">`: leave the type out for it.  A window sends no
 form, though its scripts hear the event.
 

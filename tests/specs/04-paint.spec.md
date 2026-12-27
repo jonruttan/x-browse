@@ -139,3 +139,34 @@ half of one 41.
 ```
 ---
     ((255 0 0) (0 0 0) (255 255 255) #f 144 0 (0 0 0) ("page styles off" (255 255 255)) () #t)
+
+### a window with nothing to do collects what waiting makes: the heap shrinks from one wait to the next with no frame drawn between them
+
+```browse
+(def began (first (Sys time-of-day)))
+(def frames (Vector of 0))
+(def last (Vector of ()))
+(def shrank (Vector of #f))
+(def closed (Vector of #f))
+(def-class IdleFront ()
+  (static
+    (method open (_ title w h scale) 'win)
+    (method scaling! (_ win how) win)
+    (method keys (_) ())
+    (method size (_ win) (list 300 200))
+    (method density (_ win) 1)
+    (method picture! (_ win w h) win)
+    (method show! (_ win pixels) (Vector set! 0 () last) (Vector set! 0 (+ 1 (Vector ref 0 frames)) frames))
+    (method close (_ win) ())
+    ; the heap less than at the last wait, or ten seconds gone, closes it, once
+    (method poll (_ win)
+      (def count (Heap count))
+      (when (if (null? (Vector ref 0 last)) #f (< count (Vector ref 0 last))) (Vector set! 0 #t shrank))
+      (Vector set! 0 (if (= 0 (Vector ref 0 frames)) () count) last)
+      (if (Vector ref 0 closed) ()
+        (when (if (Vector ref 0 shrank) #t (< 10 (- (first (Sys time-of-day)) began))) (Vector set! 0 #t closed) (list 'close))))))
+(def left (window-run IdleFront (list "a.md") (spec-site (list (pair "a.md" "hello")))))
+(write (list left (Vector ref 0 shrank) (Vector ref 0 frames)))
+```
+---
+    (() #t 1)
