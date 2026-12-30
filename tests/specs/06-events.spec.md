@@ -133,3 +133,14 @@ element in it, is pressed (`click`) or a form's button sends it
 ```
 ---
     (#t ("p.md" "no script hears this button") "g.md?go=Go" "no script hears this button")
+
+### a page's own type=button markup is drawn, is pressed and not sent, and the button after it sends the form without its name
+
+```browse
+(def site (list (pair "p.html" "<form action=g.md><button type=button name=no>Do</button> <button name=go value=Go>Send</button></form>") (pair "g.md" "# G")))
+(def b (spec-browse 6 40 site "p.html" (list 'complete)))
+(write (list (do (browse-key! b 'enter) (list (browse-location b) (browse-message b)))
+             (do (browse-key! b 'complete) (browse-key! b 'enter) (browse-location b))))
+```
+---
+    (("p.html" "no script hears this button") "g.md?go=Go")
