@@ -123,7 +123,7 @@ half of one 41.
              (do (window-event! w (list 'mouse-down 'left 10 15)) (at))))
 ```
 ---
-    (("a.md" () "no link selected: Tab selects one") ("a.md" 0 ()) ("a.md" 2 ()) ("a.md" 2 "a window does not go to a heading") ("a.md" 1 "no such file: none.md") ("one.md" () ()) ("a.md" () ()) ("a.md" () "nothing to go back to") ("a.md" () ()) ("a.md" () ()) ("one.md" () ()))
+    (("a.md" () "no link selected: Tab selects one") ("a.md" 0 ()) ("a.md" 2 ()) ("a.md" 2 "no heading #top") ("a.md" 1 "no such file: none.md") ("one.md" () ()) ("a.md" () ()) ("a.md" () "nothing to go back to") ("a.md" () ()) ("a.md" () ()) ("one.md" () ()))
 
 ### the status line is reversed, under the page; a window made taller shows more, and the page laid out again when its width changes; s takes the styles off; closing it leaves
 
