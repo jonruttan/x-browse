@@ -200,8 +200,11 @@ link blue.
 There is one page and a status line: no tabs, no side panes, no
 search.  The moving keys, Tab and `p`, Enter, the back keys, `r`, `s`
 and `q` are the terminal's; the wheel scrolls and a click on a link
-follows it.  A form's fields are drawn and not filled in, and a link to
-a heading in the page does not move to it.
+follows it.  A form is filled in and sent as in the terminal, by Enter or
+a click on its fields: a text field takes the keys until Enter or Tab,
+its text on the status line, and Escape leaves it as it was.  A window is
+told which key was pressed, not which sign it types, so the signs on
+shift, `@` and `?` among them, cannot be typed in one yet.
 
 ## Images
 
@@ -277,8 +280,7 @@ form sent.  A box or a select changes before its click and stays changed.
 What is typed in a field is its `value` attribute, nil when it is empty; a
 text area's is its text, a box's `checked`, an option's `selected`, and a
 file's path is not there.  Only what Tab selects is pressed, so a click on
-other text is not heard.  A window sends no form, though its scripts hear the
-event.
+other text is not heard.
 
 ## Install
 

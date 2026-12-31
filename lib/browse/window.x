@@ -16,8 +16,11 @@
 ; loading again and for the styles: j k, Space f b, d u, g G, Tab p, Enter
 ; l, h Backspace, r, s, q, and the arrows.  The wheel scrolls, and a click
 ; on a link or a button is Enter on it: the page's scripts hear it
-; (browse/script), then a link is followed.  A form's fields are drawn and
-; not filled in, and a link to a heading does not move to it.
+; (browse/script), then a link is followed, a box or a select changed, a
+; form sent (browse/form).  A field that takes text takes the keys until
+; Enter or Tab, its text on the status line as the terminal has it; a front
+; says which key was pressed and not which sign it types, so the signs on
+; shift cannot be typed.
 ;
 ; (window-run FRONT ...) is the window itself, through Sdl or Web
 ; (x/sys/sdl, x/sys/web): the picture is kept the window's own size in its
@@ -32,10 +35,13 @@
 (import x/sys/web)
 (import x/codec/layout)
 (import x/tui/style)
-(import x/core/doors int/ int&)
+(import x/core/doors int/ int& char->int)
+(import x/codec/utf8 utf8-seq-len)
 (import gfx/canvas)
-(import browse/doc doc-resolve doc-load doc-at doc-blocks doc-unstyled doc-title doc-log
-  doc-node doc-entry-of doc-form doc-hears? doc-event)
+(import browse/doc doc-resolve doc-fragment doc-slug doc-load doc-at doc-blocks doc-unstyled doc-title doc-log
+  doc-field-index doc-node doc-entry-of doc-form doc-hears? doc-event)
+(import browse/form field-type field-name field-value field-form field-changes? form-press form-fill form-chop
+  form-post? form-target form-body)
 (import browse/paint paint-make paint-surface paint-draw! paint-clear! paint-line-height paint-bar! paint-bar-width)
 
 ; A page's margin in points: the body's in a browser's own sheet (HTML,
@@ -60,6 +66,12 @@
 
 (def %bar-style (Style make (lit (reverse)) () ()))
 
+; What a key event says is held (SDL_Keymod): either shift, caps lock, and any
+; of the control, alt and command keys.
+(def %shift 3)
+(def %caps 8192)
+(def %commands 4032)
+
 ; --- the state ------------------------------------------------------------------
 
 ; A window is a vector: 0 its loader, 1 its painter, 2 its canvas, 3 the
@@ -69,11 +81,12 @@
 ; whether it was left, 11 whether a frame is owed, 12 whether pages are
 ; shown in their styles, 13 the pictures asked for, ((LOCATION . CANVAS)
 ; ...), a canvas nil for one that did not load, 14 the pages before this
-; one, ((LOCATION DOCUMENT TOP) ...), 15 its scale.
+; one, ((LOCATION DOCUMENT TOP) ...), 15 its scale, 16 the text being typed
+; in the selected field, or nil.
 (def %loader 0) (def %painter 1) (def %canvas 2) (def %keys 3) (def %loc 4) (def %doc 5)
 (def %layout 6) (def %top 7) (def %selected 8) (def %message 9) (def %quit 10) (def %dirty 11)
-(def %styled 12) (def %pictures 13) (def %back 14) (def %scale 15)
-(def %slots 16)
+(def %styled 12) (def %pictures 13) (def %back 14) (def %scale 15) (def %typing 16)
+(def %slots 17)
 
 (def %get (fn (_ w i) (Vector ref i w)))
 (def %put! (fn (_ w i v) (Vector set! i v w)))
@@ -139,22 +152,60 @@
     (%put! w %doc doc)
     (%put! w %pictures ())
     (%put! w %selected ())
+    (%put! w %typing ())
     (%put! w %top top)
     (%lay-out! w)
     (Heap collect)))
 
 ; --- moving ---------------------------------------------------------------------
 
+; The text of LINE, one of the layout's.
+(def %line-text
+  (fn (_ line)
+    (Str8 trim (Str8 join "" (List map (fn (_ run) (if (str? (List ref 2 run)) (List ref 2 run) "")) (List ref 4 line))))))
+
+; How far down the page the text whose slug is FRAG starts, or nil: a line
+; of it, or a line and those after it, for a heading that wraps.
+(def %heading-top
+  (fn (_ w frag)
+    ; whether LINES start with the rest of FRAG, TEXT gathered from those before
+    (def spells?
+      (fn (self text lines)
+        (def so-far (Str8 append text (%line-text (first lines))))
+        ((fn (_ s)
+           (match ((str=? s frag) #t)
+                  ((null? (rest lines)) #f)
+                  ((if (str=? s "") #t (not (Str8 starts? (Str8 append s "-") frag))) #f)
+                  (#t (self (Str8 append so-far " ") (rest lines)))))
+         (doc-slug so-far))))
+    ((fn (self lines)
+       (match ((null? lines) ())
+              ((spells? "" lines) (first (first lines)))
+              (#t (self (rest lines)))))
+     (Layout lines-in (%get w %layout) 0 (Layout height (%get w %layout))))))
+
+; The window put at the heading LOC names after its #, if it names one.
+(def %go-heading!
+  (fn (_ w loc)
+    (def frag (rest (doc-fragment loc)))
+    (unless (null? frag)
+      ((fn (_ y)
+         (if (null? y) (%say! w (Str8 append "no heading #" frag)) (%go! w (+ y (%margin w)))))
+       (%heading-top w frag)))))
+
+; LOC opened, asked with MORE, a method and a body, when a form is sent;
+; the page shown goes with those to go back to when KEEP is true.
 (def %open!
-  (fn (_ w loc keep)
+  (fn (_ w loc keep . more)
     ((fn (_ got)
        (unless (null? got)
          (do (when (if keep (not (null? (%get w %doc))) #f)
                (%put! w %back (pair (list (%get w %loc) (%get w %doc) (%get w %top)) (%get w %back))))
              (%put! w %message ())
-             (%show! w (first got) (rest got) 0))))
+             (%show! w (first got) (rest got) 0)
+             (%go-heading! w (first got)))))
      (guard (e (do (%say! w (Str8 append (%err-text e) ": " loc)) ()))
-       (doc-at loc ((%get w %loader) loc))))))
+       (doc-at loc (if (null? more) ((%get w %loader) loc) ((%get w %loader) loc (first more) (List ref 1 more))))))))
 
 (def %back!
   (fn (_ w)
@@ -210,31 +261,64 @@
         (unless (null? logged) (%say! w (List last logged)))
         (if (first got) (lit allowed) (lit stopped))))))
 
-; The field X pressed, HEARD what came of its click: a type=button is no
-; more than that, and a form's button is
-; the form's event, and no more, for a window sends no form.
+; The selected field's number among the document's, the hidden ones
+; counted.
+(def %field-number (fn (_ w) (doc-field-index (%get w %doc) (first (%entry w)))))
+
+; The page made DOC, one of its fields changed (browse/form): laid out
+; again where it was, the same entry selected.
+(def %edited! (fn (_ w doc) (%put! w %doc doc) (%lay-out! w)))
+
+; The form of the submit button X, field K, sent; a file it names that
+; cannot be read is said, and nothing is sent.
+(def %send!
+  (fn (_ w x k)
+    (def doc (%get w %doc))
+    (def to (form-target (%get w %loc) doc x k))
+    (if (not (form-post? x)) (%open! w to #t)
+      ((fn (_ body) (unless (null? body) (%open! w to #t (lit post) body)))
+       (guard (e (do (%say! w (%err-text e)) ())) (form-body doc x k))))))
+
+; The submit button X pressed, HEARD what came of its click: its form sent
+; once the form's own event is not stopped, read again from the page as
+; that left it; one no longer there sends nothing.
+(def %submit!
+  (fn (_ w x heard)
+    (if (null? (field-form x)) (when (eq? heard (lit unheard)) (%say! w "a button in no form"))
+      (unless (eq? (%event! w "submit" (doc-form (%get w %doc) (field-form x))) (lit stopped))
+        ((fn (_ l)
+           (when (if (null? l) #f (if (str? (first l)) #f (not (null? (field-form (first l))))))
+             (%send! w (first l) (%field-number w))))
+         (%entry w))))))
+
+; The field X pressed, HEARD what came of its click: a button does what it
+; is for, and any other field takes what is typed next.
 (def %field!
   (fn (_ w x heard)
-    (def form (if (eq? (List ref 1 x) (lit submit)) (List ref 6 x) ()))
-    (if (null? form)
-      (when (eq? heard (lit unheard))
-        (%say! w (if (eq? (List ref 1 x) (lit button)) "no script hears this button" "a form is not filled in a window")))
-      (unless (eq? (%event! w "submit" (doc-form (%get w %doc) form)) (lit stopped))
-        (%say! w "a form is not filled in a window")))))
+    (match ((eq? (field-type x) (lit submit)) (%submit! w x heard))
+           ((eq? (field-type x) (lit button))
+             (when (eq? heard (lit unheard)) (%say! w "no script hears this button")))
+           (#t (do (%put! w %typing (field-value x)) (%put! w %dirty #t))))))
 
 ; The selected entry pressed: its click, then what the window does, unless
-; a script stopped it or took the entry off the page.
+; a script stopped it or took the entry off the page.  A box or a select
+; changes first, so the click finds it changed, and it stays changed.
 (def %follow!
   (fn (_ w)
-    (if (null? (%entry w)) (%say! w "no link selected: Tab selects one")
-      ((fn (_ heard)
-         (def to (if (null? (%entry w)) () (first (%entry w))))
-         (match ((eq? heard (lit stopped)) ())
-                ((null? to) ())
-                ((not (str? to)) (%field! w to heard))
-                ((Str8 starts? "#" to) (%say! w "a window does not go to a heading"))
-                (#t (%open! w (doc-resolve (%get w %loc) to) #t))))
-       (%event! w "click" (doc-node (%get w %doc) (first (%entry w))))))))
+    (match
+      ((null? (%entry w)) (%say! w "no link selected: Tab selects one"))
+      ((field-changes? (first (%entry w)))
+        (do (%edited! w (form-press (%get w %doc) (%field-number w) (first (%entry w))))
+            (%event! w "click" (doc-node (%get w %doc) (first (%entry w))))))
+      (#t
+        ((fn (_ heard)
+           (def to (if (null? (%entry w)) () (first (%entry w))))
+           (match ((eq? heard (lit stopped)) ())
+                  ((null? to) ())
+                  ((not (str? to)) (%field! w to heard))
+                  ((Str8 starts? "#" to) (%go-heading! w to))
+                  (#t (%open! w (doc-resolve (%get w %loc) to) #t))))
+         (%event! w "click" (doc-node (%get w %doc) (first (%entry w)))))))))
 
 (def %styles!
   (fn (_ w)
@@ -249,8 +333,8 @@
 (def %key-of
   (fn (_ w e)
     (def code (List ref 1 e))
-    ; SDL's left and right shift (SDL_KMOD_SHIFT)
-    (def shift (not (= 0 (int& (List ref 2 e) 3))))
+    ; caps lock turns shift over for a letter
+    (def shift (not (eq? (= 0 (int& (List ref 2 e) %shift)) (= 0 (int& (List ref 2 e) %caps)))))
     ((fn (_ named)
        (match ((not (null? named)) (first named))
               ((if (< 96 code) (< code 123) #f) (bytes->str (list (if shift (- code 32) code))))
@@ -260,6 +344,53 @@
 
 (def %is? (fn (_ key what) (if (str? what) (if (str? key) (str=? key what) #f) (eq? key what))))
 (def %any? (fn (_ key whats) (List any? (fn (_ what) (%is? key what)) whats)))
+
+; --- typing ---------------------------------------------------------------------
+
+; What was typed put in the selected field.
+(def %typed!
+  (fn (_ w)
+    (def text (%get w %typing))
+    (%put! w %typing ())
+    (%edited! w (form-fill (%get w %doc) (%field-number w) text))))
+
+(def %type! (fn (_ w text) (%put! w %typing text) (%put! w %dirty #t)))
+
+; The key-down event E while a field takes text: Enter keeps it, Tab
+; keeps it and moves to the next entry, Escape leaves the field as it was,
+; and a character goes on the end.  A front says which key, not which
+; sign: with shift held only a letter's is known.
+(def %type-key!
+  (fn (_ w e)
+    (def key (%key-of w e))
+    (def text (%get w %typing))
+    (def held (List ref 2 e))
+    (match
+      ((%is? key (lit return)) (%typed! w))
+      ((%is? key (lit tab)) (do (%typed! w) (%step-link! w 1)))
+      ((%is? key (lit escape)) (%type! w ()))
+      ((%is? key (lit backspace)) (%type! w (form-chop text)))
+      ((%is? key (lit space)) (%type! w (Str8 append text " ")))
+      ; a command of the system's, no text
+      ((not (= 0 (int& held %commands))) ())
+      ((not (str? key)) ())
+      ((if (= 0 (int& held %shift)) #f (not (Char alphabetic? (Str8 ref 0 key))))
+        (%say! w "a window cannot type the signs on shift"))
+      (#t (%type! w (Str8 append text key))))))
+
+; The status line while a field takes text: its name and the end of the
+; text, as much as is no wider than WIDTH.
+(def %typing-line
+  (fn (_ w width)
+    (def name (field-name (first (%entry w))))
+    (def p (%get w %painter))
+    ((fn (self text)
+       (if (if (str=? text "") #t (< (paint-bar-width p text %bar-style) width)) text
+         ((fn (_ n) (self (Str8 sub n (- (Str8 length text) n) text)))
+          (utf8-seq-len (char->int (Str8 ref 0 text))))))
+     (Str8 append (if (null? name) "Text" name) ": " (%get w %typing) "_"))))
+
+; --- the keys of a page ---------------------------------------------------------
 
 (def %key!
   (fn (_ w key)
@@ -286,7 +417,11 @@
 (def %press!
   (fn (_ w x y)
     (when (< y (%view w))
-      ((fn (_ n) (unless (null? n) (do (%select! w n) (%follow! w))))
+      ((fn (_ n)
+         ; a press keeps what was typed; that lays the page out again, and
+         ; the entry keeps its number
+         (unless (null? (%get w %typing)) (%typed! w))
+         (unless (null? n) (do (%select! w n) (%follow! w))))
        (Layout link-at (%get w %layout) (- x (%margin w)) (- (+ y (%get w %top)) (%margin w)))))))
 
 ; --- what a front asks for ------------------------------------------------------
@@ -334,7 +469,7 @@
     (match
       ((%any? (first e) (list (lit quit) (lit close))) (%put! w %quit #t))
       ((null? (%get w %doc)) ())
-      ((eq? (first e) (lit key-down)) (%key! w (%key-of w e)))
+      ((eq? (first e) (lit key-down)) (if (null? (%get w %typing)) (%key! w (%key-of w e)) (%type-key! w e)))
       ; a step away from the user is toward the page's top
       ((eq? (first e) (lit mouse-wheel)) (%go! w (- (%get w %top) (* (List ref 2 e) %wheel-lines (%line w)))))
       ((if (eq? (first e) (lit mouse-down)) (eq? (List ref 1 e) (lit left)) #f) (%press! w (List ref 2 e) (List ref 3 e)))
@@ -347,6 +482,7 @@
 (def window-message (fn (_ w) (%get w %message)))
 (def window-top (fn (_ w) (%get w %top)))
 (def window-selected (fn (_ w) (%get w %selected)))
+(def window-typing (fn (_ w) (%get w %typing)))
 
 ; How far down the page the window is: all of it, or a percentage.
 (def %place
@@ -365,6 +501,7 @@
                    (- (%get w %top) (%margin w)) (%get w %selected)))
     (paint-bar! p c 0 (%view w) (%width w)
                 (match ((not (null? (%get w %message))) (%get w %message))
+                       ((not (null? (%get w %typing))) (%typing-line w (- (%width w) (paint-bar-width p (Str8 append (%place w) "    ") %bar-style))))
                        ((null? (%get w %loc)) "")
                        (#t (%get w %loc)))
                 %bar-style)
@@ -428,4 +565,4 @@
     failed))
 
 (provide browse/window window-make window-open! window-resize! window-event! window-frame! window-quit?
-  window-dirty? window-location window-message window-top window-selected window-run)
+  window-dirty? window-location window-message window-top window-selected window-typing window-run)
