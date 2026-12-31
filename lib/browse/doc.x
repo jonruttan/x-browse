@@ -205,6 +205,13 @@
            ((not (null? typed)) typed)
            (#t (Document format (first (%cut "?" name)))))))
 
+; The file or directory the local PATH names: PATH itself when there is one,
+; else PATH without its query, so a form sent to a page on disk, or a sheet
+; linked as site.css?v=2, finds the file.
+(def %on-disk
+  (fn (_ path)
+    (if (null? (File type path)) (first (%cut "?" path)) path)))
+
 ; The text of the style sheet at LOC, or nil: a web location's when it
 ; answers with a 2xx status, or a file's.  A sheet at any other location,
 ; and one that does not load, is nil.
@@ -220,7 +227,7 @@
            (Http get path)))
         ((Str8 starts? "file://" path) (self (Str8 sub 7 (- (Str8 length path) 7) path)))
         ((doc-scheme? path) ())
-        ((eq? (File type path) (lit file)) (File read-all path))
+        ((eq? (File type (%on-disk path)) (lit file)) (File read-all (%on-disk path)))
         (#t ())))))
 
 ; The HTML page TEXT found at AT, (html (TITLE TREE SCRIPTS NODES LAY) .
@@ -383,15 +390,15 @@
       ((Str8 starts? "data:" path) (%data path))
       ((doc-scheme? path) (Err raise (lit value) "no way to open this" path))
       (#t
-        ((fn (_ type)
-           (match ((eq? type (lit dir)) (%markdown (%listing path)))
+        ((fn (_ file type)
+           (match ((eq? type (lit dir)) (%markdown (%listing file)))
                   ((eq? type (lit file))
                     ((fn (_ text)
-                       (%read path path "" text (Assoc get (lit size) (File stat path))))
-                     (File read-all path)))
+                       (%read file file "" text (Assoc get (lit size) (File stat file))))
+                     (File read-all file)))
                   ((null? type) (Err raise (lit io) "no such file" path))
                   (#t (Err raise (lit io) "not a file to read" path))))
-         (File type path))))))
+         (%on-disk path) (File type (%on-disk path)))))))
 
 ; PARAMS, ((NAME . VALUE) ...), as a form sends them: each percent-encoded,
 ; a space a +, name=value joined by &.
