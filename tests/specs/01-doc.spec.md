@@ -53,6 +53,24 @@ heading's fragment names, and what loading a location answers.
 ---
     ('markdown ('text . "plain text\n\twith a tab\n") "Fixtures" "notes.txt" ('markdown ('heading 1 ("tests/fixtures/sub/")) ('list #f () #t ((('paragraph (('link "../" () ("../"))))) (('paragraph (('link "page.md" () ("page.md")))))))) "no such file" "no way to open this")
 
+### a local location is found without its query, unless a file has the whole name; a form is sent to one, and a sheet read from one
+
+```browse
+(def styled (fn (_ href) (doc-blocks (doc-html "tests/fixtures/web/a.html" (Str8 append "<link rel=stylesheet href=\"" href "\"><p class=note>A</p>")))))
+(def b (browse-make 6 40 (fn (_ loc . more)
+  (if (str=? loc "tests/fixtures/ask.html")
+    (doc-html loc "<form action=notes.txt><input name=q value=hi><input type=submit></form>") (doc-load loc)))))
+(browse-open! b "tests/fixtures/ask.html" 'tab)
+(List for-each (fn (_ k) (browse-key! b k)) (list 'complete 'complete 'enter))
+(write (list (doc-load "tests/fixtures/notes.txt?a=1&b=2") (doc-load "tests/fixtures/web/site.css?own")
+             (first (doc-load "file://tests/fixtures/index.md?a#top")) (first (doc-load "tests/fixtures/sub?a"))
+             (guard (e (e msg)) (doc-load "tests/fixtures/none.md?a"))
+             (browse-location b) (browse-message b)
+             (equal? (styled "site.css?v=2") (styled "site.css")) (equal? (styled "site.css") (styled "none.css"))))
+```
+---
+    (('text . "plain text\n\twith a tab\n") ('text . "its own\n") 'markdown 'markdown "no such file" "tests/fixtures/notes.txt?q=hi" () #t #f)
+
 ### a redirected document's location is where it came from, with the fragment asked for; any other passes through
 
 ```browse

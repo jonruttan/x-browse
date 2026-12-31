@@ -18,7 +18,9 @@ page's x-lang scripts, and no other kind, and keeps no cookies.
     x -l browse -- -V | -h
 
 A location is a path, a `file://`, `http://` or `https://` url, a `data:`
-url, `about:help`, or `-` for standard input.
+url, `about:help`, or `-` for standard input.  A path with a query, as a
+form sent to a page on disk makes, is the file before the `?` unless one
+has the whole name.
 Each location given opens in a tab of its own; with none, the browser
 opens the current directory, or standard input when that is not a
 terminal, so `CMD | x -l browse` pages CMD's output as `more` does.
