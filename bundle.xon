@@ -16,7 +16,7 @@
 (requires-release "v0.73.0")
 
 ; The sides' title bars are its widgets; tui requires editor.
-(requires-bundle "tui" "v0.3.0" "jonruttan/x-lib-tui")
+(requires-bundle "tui" "v0.4.0" "jonruttan/x-lib-tui")
 (requires-bundle "editor" "v0.3.0" "jonruttan/x-lib-editor")
 
 ; The window's text and pictures are drawn with its Canvas and Face.
