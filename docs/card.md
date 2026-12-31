@@ -42,6 +42,7 @@ x -l browse -- -d 'data:text/html,<form><input value=a></form>' | tr -s _ -> a_
 x -l browse -- -t markdown 'data:text/html,<h1>Hi</h1>' -> # Hi
 x -l browse -- -t markdown tests/fixtures/page.html | sed 1q -> # Fixture Page
 x -l browse -- -d tests/fixtures/web/styled.html | sed 1q -> Styled Page
+x -l browse -- -d tests/fixtures/web/script.html | sed 1q -> Hello from x-lang
 x -l browse -- -T tests/fixtures/web/styled.html | grep -c color -> 2
 x -l browse -- -T LICENSE 2>&1 | cut -d, -f1 -> x-browse: not an HTML page
 x -l browse -- -t no LICENSE 2>&1 | cut -d, -f1 -> x-browse: --to takes markdown

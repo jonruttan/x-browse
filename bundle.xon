@@ -11,7 +11,9 @@
 ; v0.70.0 has x/codec/css and x/codec/dom, a page's styles and its tree.
 ; v0.72.0 has x/type/bounded-base, which a page's scripts run in, and lays
 ; out a changed tree (Css blocks).
-(requires-release "v0.72.0")
+; v0.73.0 runs compiled words in that base, so scripts work from the state
+; image, and draws a <button type="button">.
+(requires-release "v0.73.0")
 
 ; The sides' title bars are its widgets; tui requires editor.
 (requires-bundle "tui" "v0.3.0" "jonruttan/x-lib-tui")
