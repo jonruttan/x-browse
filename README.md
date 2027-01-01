@@ -204,9 +204,7 @@ search.  The moving keys, Tab and `p`, Enter, the back keys, `r`, `s`
 and `q` are the terminal's; the wheel scrolls and a click on a link
 follows it.  A form is filled in and sent as in the terminal, by Enter or
 a click on its fields: a text field takes the keys until Enter or Tab,
-its text on the status line, and Escape leaves it as it was.  A window is
-told which key was pressed, not which sign it types, so the signs on
-shift, `@` and `?` among them, cannot be typed in one yet.
+its text on the status line, and Escape leaves it as it was.
 
 ## Images
 
