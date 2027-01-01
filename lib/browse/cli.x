@@ -42,8 +42,8 @@
 (import browse/browser browse-make browse-open! browse-refresh! browse-key! browse-resize! browse-draw! browse-quit?
   browse-repaint? browse-tabs browse-message browse-pictures browse-picture-column browse-bookmarks!)
 (import browse/dump browse-dump browse-tree browse-html browse-write)
-(import x/sys/sdl)
-(import x/sys/web)
+(import window/sdl)
+(import window/web)
 (import browse/window window-run)
 
 (def browse-version "0.1.0")

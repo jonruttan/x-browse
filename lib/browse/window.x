@@ -23,7 +23,7 @@
 ; shift cannot be typed.
 ;
 ; (window-run FRONT ...) is the window itself, through Sdl or Web
-; (x/sys/sdl, x/sys/web): the picture is kept the window's own size in its
+; (window/sdl, window/web): the picture is kept the window's own size in its
 ; screen's pixels, asked again every second.  The rest of this file is the
 ; window's state, which takes events and draws frames with no front.
 
@@ -32,7 +32,7 @@
 (import x/type/vector)
 (import x/sys/posix)
 (import x/sys/gc)
-(import x/sys/web)
+(import window/web)
 (import x/codec/layout)
 (import x/tui/style)
 (import x/core/doors int/ int& char->int)

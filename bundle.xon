@@ -22,6 +22,9 @@
 ; The window's text and pictures are drawn with its Canvas and Face.
 (requires-bundle "gfx" "v0.3.0" "jonruttan/x-lib-gfx")
 
+; The window the page is shown in: SDL's or a browser tab's.
+(requires-bundle "window" "v0.1.1" "jonruttan/x-lib-window")
+
 ; The state image carries the compiled closures of this bundle and of
 ; x/tui/screen.
 (image compiled)
