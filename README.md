@@ -284,7 +284,7 @@ other text is not heard.
 
 ## Install
 
-It needs x-lang v0.73.0, the release `bundle.xon` declares.
+It needs x-lang v0.74.0, the release `bundle.xon` declares.
 
     make install    # into <share>/bundles/browse
 
