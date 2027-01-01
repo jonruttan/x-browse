@@ -3,7 +3,8 @@
 
 browse/window with browse/form: a window's fields are filled in as the
 terminal's are, its forms sent, and a link to a heading moves to it.
-Keys are SDL's codes, a letter's its lower case, with what is held.
+Keys are SDL's codes, a letter's its lower case, with what is held, and what
+they type comes after them as text events.
 
 ## filling in
 
@@ -17,7 +18,8 @@ Keys are SDL's codes, a letter's its lower case, with what is held.
 (def enter (fn (_) (key 13 0)))
 (tab) (enter)
 (def before (window-typing w))
-(key 104 1) (key 105 0) (key 32 0) (key 50 0) (key 120 0) (key 8 0)
+(def types (fn (_ code held text) (key code held) (window-event! w (list 'text text))))
+(types 104 1 "H") (types 105 0 "i") (types 32 0 " ") (types 50 1 "@") (types 101 0 "é") (key 8 0)
 (def typed (window-typing w))
 (enter)
 (def kept (window-typing w))
@@ -29,7 +31,7 @@ Keys are SDL's codes, a letter's its lower case, with what is held.
 (write (list before typed kept sent back (window-typing w)))
 ```
 ---
-    ("" "Hi 2" () "found.md?q=Hi+2&c=1&s=2" "form.html" "Hi 2")
+    ("" "Hi @" () "found.md?q=Hi+%40&c=1&s=2" "form.html" "Hi @")
 
 ### a form sent by POST goes through the loader with its body, one radio button of its group on
 
@@ -43,23 +45,24 @@ Keys are SDL's codes, a letter's its lower case, with what is held.
 ---
     ("in.md" "r=y&b=1")
 
-### while a field takes text the keys are its own; Tab keeps the text and moves on, Escape leaves the field as it was; a sign on shift is said, a command's key is no text, caps lock turns shift over
+### while a field takes text the keys are its own, and only a text event types; Tab keeps the text and moves on, Escape leaves the field as it was; the key that chose the field types nothing in it
 
 ```browse
 (def keys (list (pair 'tab 9) (pair 'return 13) (pair 'escape 27)))
 (def w (window-open! (window-make (spec-site spec-forms) keys 300 200 1) "form.html"))
-(def key (fn (_ code held) (window-event! w (list 'key-down code held #f))))
-(def at (fn (_) (list (window-typing w) (window-selected w) (window-message w))))
-(key 9 0) (key 13 0)
-(write (list (do (key 113 0) (list (window-quit? w) (at)))
-             (do (key 50 1) (at)) (do (key 97 64) (at))
-             (do (key 97 8192) (key 97 8193) (at))
-             (do (key 9 0) (at))
-             (do (key 112 0) (key 13 0) (key 122 0) (at))
-             (do (key 27 0) (at)) (do (key 13 0) (at))))
+(def key (fn (_ code) (window-event! w (list 'key-down code 0 #f))))
+(def texts (fn (_ s) (window-event! w (list 'text s))))
+(def at (fn (_) (list (window-typing w) (window-selected w))))
+(key 9)
+(write (list (do (key 108) (texts "l") (at))
+             (do (key 113) (list (window-quit? w) (at)))
+             (do (texts "q") (at)) (do (texts "日本") (at))
+             (do (key 9) (texts "x") (at))
+             (do (key 112) (texts "p") (key 13) (key 122) (texts "z") (at))
+             (do (key 27) (texts "y") (at)) (do (key 13) (at))))
 ```
 ---
-    ((() ("q" 0 ())) ("q" 0 "a window cannot type the signs on shift") ("q" 0 ()) ("qAa" 0 ()) (() 1 ()) ("qAaz" 0 ()) (() 0 ()) ("qAa" 0 ()))
+    (("" 0) (() ("" 0)) ("q" 0) ("q日本" 0) (() 1) ("q日本z" 0) (() 0) ("q日本" 0))
 
 ### a press on a field takes its text, and one elsewhere keeps what was typed
 
@@ -67,7 +70,7 @@ Keys are SDL's codes, a letter's its lower case, with what is held.
 (def w (window-open! (window-make (spec-site (list (pair "p.html" "<form action=g.md><input name=a></form>"))) () 300 200 1) "p.html"))
 (def press (fn (_ x y) (window-event! w (list 'mouse-down 'left x y))))
 (press 12 14)
-(window-event! w (list 'key-down 120 0 #f))
+(window-event! w (list 'text "x"))
 (def typed (window-typing w))
 (press 200 150)
 (def kept (window-typing w))

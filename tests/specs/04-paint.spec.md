@@ -152,6 +152,7 @@ half of one 41.
   (static
     (method open (_ title w h scale) 'win)
     (method scaling! (_ win how) win)
+    (method text! (_ win on) win)
     (method keys (_) ())
     (method size (_ win) (list 300 200))
     (method density (_ win) 1)

@@ -18,12 +18,11 @@
 ; on a link or a button is Enter on it: the page's scripts hear it
 ; (browse/script), then a link is followed, a box or a select changed, a
 ; form sent (browse/form).  A field that takes text takes the keys until
-; Enter or Tab, its text on the status line as the terminal has it; a front
-; says which key was pressed and not which sign it types, so the signs on
-; shift cannot be typed.
+; Enter or Tab, what they type by the keyboard's own layout, its text on the
+; status line as the terminal has it.
 ;
 ; (window-run FRONT ...) is the window itself, through Sdl or Web
-; (x/sys/sdl, x/sys/web): the picture is kept the window's own size in its
+; (window/sdl, window/web): the picture is kept the window's own size in its
 ; screen's pixels, asked again every second.  The rest of this file is the
 ; window's state, which takes events and draws frames with no front.
 
@@ -32,7 +31,7 @@
 (import x/type/vector)
 (import x/sys/posix)
 (import x/sys/gc)
-(import x/sys/web)
+(import window/web)
 (import x/codec/layout)
 (import x/tui/style)
 (import x/core/doors int/ int& char->int)
@@ -66,11 +65,9 @@
 
 (def %bar-style (Style make (lit (reverse)) () ()))
 
-; What a key event says is held (SDL_Keymod): either shift, caps lock, and any
-; of the control, alt and command keys.
+; What a key event says is held (SDL_Keymod): either shift, and caps lock.
 (def %shift 3)
 (def %caps 8192)
-(def %commands 4032)
 
 ; --- the state ------------------------------------------------------------------
 
@@ -82,11 +79,13 @@
 ; shown in their styles, 13 the pictures asked for, ((LOCATION . CANVAS)
 ; ...), a canvas nil for one that did not load, 14 the pages before this
 ; one, ((LOCATION DOCUMENT TOP) ...), 15 its scale, 16 the text being typed
-; in the selected field, or nil.
+; in the selected field, or nil, 17 whether what is typed next is that
+; field's: the key that chose the field types nothing in it.
 (def %loader 0) (def %painter 1) (def %canvas 2) (def %keys 3) (def %loc 4) (def %doc 5)
 (def %layout 6) (def %top 7) (def %selected 8) (def %message 9) (def %quit 10) (def %dirty 11)
 (def %styled 12) (def %pictures 13) (def %back 14) (def %scale 15) (def %typing 16)
-(def %slots 17)
+(def %typed-in 17)
+(def %slots 18)
 
 (def %get (fn (_ w i) (Vector ref i w)))
 (def %put! (fn (_ w i v) (Vector set! i v w)))
@@ -358,25 +357,24 @@
 
 ; The key-down event E while a field takes text: Enter keeps it, Tab
 ; keeps it and moves to the next entry, Escape leaves the field as it was,
-; and a character goes on the end.  A front says which key, not which
-; sign: with shift held only a letter's is known.
+; and what the keys type comes as text events.
 (def %type-key!
   (fn (_ w e)
     (def key (%key-of w e))
     (def text (%get w %typing))
-    (def held (List ref 2 e))
     (match
       ((%is? key (lit return)) (%typed! w))
       ((%is? key (lit tab)) (do (%typed! w) (%step-link! w 1)))
       ((%is? key (lit escape)) (%type! w ()))
       ((%is? key (lit backspace)) (%type! w (form-chop text)))
-      ((%is? key (lit space)) (%type! w (Str8 append text " ")))
-      ; a command of the system's, no text
-      ((not (= 0 (int& held %commands))) ())
-      ((not (str? key)) ())
-      ((if (= 0 (int& held %shift)) #f (not (Char alphabetic? (Str8 ref 0 key))))
-        (%say! w "a window cannot type the signs on shift"))
-      (#t (%type! w (Str8 append text key))))))
+      (#t ()))))
+
+; TEXT, typed by the last key or composed by several, put at the end of the
+; field that takes it.
+(def %text!
+  (fn (_ w text)
+    (unless (if (null? (%get w %typing)) #t (not (%get w %typed-in)))
+      (%type! w (Str8 append (%get w %typing) text)))))
 
 ; The status line while a field takes text: its name and the end of the
 ; text, as much as is no wider than WIDTH.
@@ -469,10 +467,14 @@
     (match
       ((%any? (first e) (list (lit quit) (lit close))) (%put! w %quit #t))
       ((null? (%get w %doc)) ())
-      ((eq? (first e) (lit key-down)) (if (null? (%get w %typing)) (%key! w (%key-of w e)) (%type-key! w e)))
+      ((eq? (first e) (lit key-down))
+        (do (%put! w %typed-in (not (null? (%get w %typing))))
+            (if (null? (%get w %typing)) (%key! w (%key-of w e)) (%type-key! w e))))
+      ((eq? (first e) (lit text)) (%text! w (List ref 1 e)))
       ; a step away from the user is toward the page's top
       ((eq? (first e) (lit mouse-wheel)) (%go! w (- (%get w %top) (* (List ref 2 e) %wheel-lines (%line w)))))
-      ((if (eq? (first e) (lit mouse-down)) (eq? (List ref 1 e) (lit left)) #f) (%press! w (List ref 2 e) (List ref 3 e)))
+      ((if (eq? (first e) (lit mouse-down)) (eq? (List ref 1 e) (lit left)) #f)
+        (do (%put! w %typed-in #t) (%press! w (List ref 2 e) (List ref 3 e))))
       (#t ()))
     w))
 
@@ -533,6 +535,7 @@
 (def window-run
   (fn (_ front locs loader)
     (def win (Vector of (front scaling! (front open "x-browse" %open-width %open-height 1) (lit fit))))
+    (front text! (Vector ref 0 win) #t)
     (def w (window-make loader (front keys) %open-width %open-height 1))
     (def checked (Vector of 0))
     ; the picture made the window's size when that is another
