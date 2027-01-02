@@ -13,7 +13,7 @@
 ; out a changed tree (Css blocks).
 ; v0.73.0 runs compiled words in that base, so scripts work from the state
 ; image, and draws a <button type="button">.
-(requires-release "v0.74.0")
+(requires-release "v0.75.0")
 
 ; The sides' title bars are its widgets; tui requires editor.
 (requires-bundle "tui" "v0.4.0" "jonruttan/x-lib-tui")
